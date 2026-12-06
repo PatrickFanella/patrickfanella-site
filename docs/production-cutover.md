@@ -6,7 +6,7 @@ The owner requested the production cutover on 2026-11-15. Issue #20's physical i
 
 Almaz owns ingress for `patrickfanella.co`. Its edge Caddy routes the frontend to `patrickfanella-site:8080` on the existing `management` Docker network. `/api/*` continues to use the existing NUC API at `10.0.0.56:3017`; this deployment does not migrate its database or change its image.
 
-`deploy/compose.yml` defines the static origin under `/opt/server/projects/patrickfanella-site` on Almaz. It pins Caddy by image digest, publishes no host port and serves a read-only release directory. The private preview remains a separate container and keeps Authelia and `noindex`.
+`deploy/compose.yml` defines the static origin under `/srv/apps/projects/patrickfanella-site` on Almaz. It pins Caddy by image digest, publishes no host port and serves a read-only release directory. The private preview remains a separate container and keeps Authelia and `noindex`.
 
 The main CI pipeline records Clpr, builds once, tests that artifact and publishes it to the `deploy` branch. `/REVISION` identifies the source commit. The production updater uses the existing read-only GitHub deploy key and atomically changes `site-data/current` after checking the release. It retains five releases plus the current and previous selections. `patrickfanella-site-update.timer` checks once a minute. Disable that timer before selecting an older release, or it will select the latest tested build again.
 
@@ -29,9 +29,9 @@ Run commands from this repository on Kvant with the normal host aliases. Qualify
 From a clean checkout of the qualified source, install the deployment files and inactive timer:
 
 ```sh
-rtk proxy ssh almaz 'rtk proxy mkdir -p /opt/server/projects/patrickfanella-site'
-rtk proxy scp deploy/compose.yml deploy/origin.Caddyfile deploy/update.py deploy/edge-route.py deploy/rollback.py deploy/patrickfanella-site-update.service deploy/patrickfanella-site-update.timer almaz:/opt/server/projects/patrickfanella-site/
-rtk proxy ssh almaz 'rtk proxy sudo -n install -m 0644 /opt/server/projects/patrickfanella-site/patrickfanella-site-update.service /opt/server/projects/patrickfanella-site/patrickfanella-site-update.timer /etc/systemd/system/'
+rtk proxy ssh almaz 'rtk proxy mkdir -p /srv/apps/projects/patrickfanella-site'
+rtk proxy scp deploy/compose.yml deploy/origin.Caddyfile deploy/update.py deploy/edge-route.py deploy/rollback.py deploy/patrickfanella-site-update.service deploy/patrickfanella-site-update.timer almaz:/srv/apps/projects/patrickfanella-site/
+rtk proxy ssh almaz 'rtk proxy sudo -n install -m 0644 /srv/apps/projects/patrickfanella-site/patrickfanella-site-update.service /srv/apps/projects/patrickfanella-site/patrickfanella-site-update.timer /etc/systemd/system/'
 rtk proxy ssh almaz 'rtk proxy sudo -n systemctl daemon-reload'
 ```
 
