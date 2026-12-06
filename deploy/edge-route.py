@@ -9,7 +9,7 @@ import re
 import subprocess
 
 CONFIG = Path('/mnt/spektr/server/management/config/caddy/Caddyfile')
-STATE = Path('/opt/server/projects/patrickfanella-site/rollback')
+STATE = Path('/srv/apps/projects/patrickfanella-site/rollback')
 HOST = re.compile(r'^http://patrickfanella\.co \{\n.*?^\}', re.M | re.S)
 CSP = "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; upgrade-insecure-requests"
 
