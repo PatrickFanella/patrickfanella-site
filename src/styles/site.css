@@ -314,6 +314,12 @@ main, .foot { position: relative; z-index: 1; }
 .featured-project img { display: block; width: 100%; height: auto; }
 .featured-project figcaption { padding: 12px 24px 0; font: .75rem/1.5 var(--mono); color: var(--dim); }
 .featured-copy nav { display: flex; flex-wrap: wrap; gap: 12px 24px; }
+/* Projects without a case study: text only, two to a row where there is room. */
+.more-projects { padding: 20px 24px; display: grid; gap: 16px; }
+.more-projects ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 20px 32px; }
+.more-projects li { display: grid; gap: 6px; align-content: start; }
+.more-projects h4 { margin: 0; font: 800 1.5rem/1.15 var(--display); }
+.more-projects p { margin: 0; }
 
 /* Keep the pitch readable while the glyphs pour; the ink has a visible band of its own. */
 .landing .hero .intro { gap: 10px; }
@@ -331,4 +337,4 @@ main, .foot { position: relative; z-index: 1; }
 /* Larger text may grow vertically; grid tracks and long links still fit the reading width. */
 .landing .coming { overflow-wrap: anywhere; }
 .landing .coming-head, .landing .featured-work, .landing .featured-copy,
-.landing .employment-feature, .landing .featured-more { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.landing .employment-feature, .landing .featured-more, .landing .more-projects { grid-template-columns: minmax(0, 1fr); min-width: 0; }

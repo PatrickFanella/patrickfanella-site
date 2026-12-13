@@ -6,11 +6,11 @@ An optional local clone path uses `git show` for the same commit and file, with 
 Builds use the checked-in copy and do not fetch content from the network.
 
 The current `/projects/` selection is maintained separately in `src/content/selected-projects.json`:
-four featured projects (Clpr, Clustr, Rekolekt with HasanAra, Undertow) and twelve supporting entries.
+four featured projects (Clpr, Clustr, Rekolekt with HasanAra, Undertow) and sixteen supporting entries.
 Imported selection flags are not used. The source catalog bytes
-remain intact; current entries overlay those records for detail pages, and three new projects bring
-the total to 43 detail routes. Unselected pages carry a historical-snapshot notice and return to the
-Work index. The sitemap lists the current sixteen detail pages.
+remain intact; current entries overlay those records for detail pages, and five new projects bring
+the total to 45 detail routes. Unselected pages carry a historical-snapshot notice and return to the
+Work index. The sitemap lists the current twenty detail pages.
 
 ## The project catalog
 
@@ -18,27 +18,30 @@ Work index. The sitemap lists the current sixteen detail pages.
 `selected-project-sources.json`, the asset manifest and the imported portfolio into finished
 projects. Each has its media with dimensions, `path`, `current`, `socialImage`, `displayName`
 (the live product's name: HasanAra for Rekolekt), `furtherStudies` (Clpr's search study) and, where
-they exist, its `study` and pinned source `evidence`. The four featured slugs and those slug rules
-live in that module, with the asset path rules `socialCardPath()` and `assetPaths()` (a project's
+they exist, its `study` and pinned source `evidence`. The four featured slugs, the four highlighted slugs (Zaal,
+Subcult OS, Edda and Mantik, which the landing page and the Work with me page list after the featured
+four) and those slug rules live in that module, with the asset path rules `socialCardPath()` and `assetPaths()` (a project's
 thumbnail and media files with their `srcSet` candidates). `src/content/projects.mjs` applies the join
 to the checked-in files; only the two asset scripts below open them elsewhere. It is plain JavaScript with JSON import
 attributes, so Astro, Vitest, Playwright and plain node scripts import the same `catalog` with no
-build step or generated copy. Pages read `catalog.all`, `selected`, `featured`, `supporting` and
-`studied`, with `reviewedOn` and `studiesReviewedOn`; `projects.mjs` also exports `projectsReply`,
+build step or generated copy. Pages read `catalog.all`, `selected`, `featured`, `highlighted`,
+`supporting` and `studied`, with `reviewedOn` and `studiesReviewedOn`; `projects.mjs` also exports `projectsReply`,
 the Desk shell's `projects` reply. Types come from `project-catalog.mjs`.
 The project and case-study pages, the landing page, the Desk, the sitemap and `ProjectMedia.astro`
 read those and do not open the JSON files.
 
 The hand-maintained files each record `reviewedAt`. The join turns the selection's into `reviewedOn`
-("November 16, 2026") for the Work index and the project pages, and the study file's into
-`studiesReviewedOn` for the study pages, so either file can be reviewed again on its own. Each
-prints in its page's source note. Each featured project has a `tagline` in `selected-projects.json`;
+("November 16, 2026"), and the study file's into `studiesReviewedOn` for the study pages, so either
+file can be reviewed again on its own. A project page prints its pinned source's `evidence.reviewedOn`:
+the source's own `reviewedAt` when it has one (the four projects added on December 12, 2026), and
+otherwise the selection's. Each prints in its page's source note. Each featured project has a `tagline` in `selected-projects.json`;
 `projectsReply` joins the featured projects' product names and taglines for the Desk shell
 ([desk-shell.md](desk-shell.md)).
 
 The join throws when the files disagree: a study whose slug is not in the selection or whose project
 has no image or no `thumbnailUrl` (the study page uses the project's `socialImage`), a media file missing from the asset manifest, a featured slug that is not selected
-or has no study or no tagline, or a review date that is not a `YYYY-MM-DD` date. The message names each entry. Because the pages import the result, this fails
+or has no study or no tagline, a highlighted slug that is not selected or is already featured, or a
+review date (including a source's) that is not a `YYYY-MM-DD` date. The message names each entry. Because the pages import the result, this fails
 `npm run build`; `src/content/project-catalog.test.ts` fails `npm run test:unit` on the same data
 and tests each rule with broken fixture data. `scripts/check-project-paths.mjs` imports the
 catalog for its pages, study paths and counts, so it fails on the same disagreements;

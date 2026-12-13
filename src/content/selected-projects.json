@@ -217,6 +217,136 @@
       "thumbnailAlt": "Undertow editing Night Signal, an isolated demo with original synthesized audio and approved PF artwork."
     },
     {
+      "slug": "zaal",
+      "title": "Zaal",
+      "deliveryStatus": "In development; public preview",
+      "periodLabel": "2026–present",
+      "year": 2026,
+      "repoUrl": "https://github.com/subculture-collective/zaal",
+      "summary": "A self-hosted live-streaming site with stream-key ingest, transcoding, low-latency playback, recordings and chat held to the frame on screen.",
+      "description": "Zaal takes a streamer’s feed through an ingest gateway and a transcoder, then plays it on a watch page over Media over QUIC or LL-HLS. I built the Go control plane and chat service, the Rust media services and the web app. It is open source under the AGPL-3.0.",
+      "problem": "Live chat usually runs ahead of the video, so viewers react to moments the stream has not shown them yet.",
+      "role": "Lead engineer",
+      "stack": [
+        "Go",
+        "Rust",
+        "TypeScript",
+        "PostgreSQL",
+        "Media over QUIC",
+        "LL-HLS"
+      ],
+      "highlights": [
+        "Built accounts with passkeys and stream keys, a directory of live channels, moderated chat, and recordings written to S3-compatible storage.",
+        "Added a transcoder that publishes a rendition ladder, an LL-HLS packager, and Stage rooms where guests join a stream on camera through LiveKit."
+      ],
+      "architecture": [
+        "The ingest gateway accepts WHIP, SRT or RTMP after the Go control plane checks the stream key. A pinned Media over QUIC relay carries the stream and its renditions to viewers, and the packager serves the same renditions as LL-HLS."
+      ],
+      "lessons": [
+        "Media over QUIC changes quickly. Pinning the relay to one upstream commit and playing a stream end to end in a browser test made each upgrade something I could check."
+      ],
+      "media": [],
+      "liveUrl": "https://zaal.subcult.tv"
+    },
+    {
+      "slug": "subcult-os",
+      "title": "Subcult OS",
+      "deliveryStatus": "Alpha; public event discovery",
+      "periodLabel": "2026–present",
+      "year": 2026,
+      "repoUrl": "https://github.com/subculture-collective/subcult-os",
+      "summary": "Event software for small venues and crews: planning, staffing, free ticket reservations, door check-in and an end-of-night report.",
+      "description": "Subcult OS keeps an event’s plan, staff, guest list, door and closing report in one workspace the whole team reads. I built the Go API, the PostgreSQL schema, the React web app and the Expo phone app. It is in alpha: public event discovery is live, and it has not run a real event yet.",
+      "problem": "Small events keep the plan, the staff list, the guest list and the end-of-night numbers in separate places, so the door team and the organizer work from different copies.",
+      "role": "Lead engineer",
+      "stack": [
+        "Go",
+        "PostgreSQL",
+        "React",
+        "TypeScript",
+        "Expo",
+        "Docker"
+      ],
+      "highlights": [
+        "Built free ticket reservations and door check-in by name or ticket code, with time-limited volunteer door links that admit guests without an account.",
+        "Added staff roles with capped shifts that people claim, private availability polls for draft events, and a closing report exported as CSV, Markdown or printable HTML."
+      ],
+      "architecture": [
+        "The Go API and its PostgreSQL schema own workspace permissions, reservations, capacity and door check-in. The web app and the phone app both call it, and database tests run against a throwaway PostgreSQL."
+      ],
+      "lessons": [
+        "A permission check has to read inside the same transaction as the write it guards. I fixed door and test-ticket checks that read outside it."
+      ],
+      "media": [],
+      "brandBackground": "#110d19",
+      "thumbnailUrl": "/assets/projects/screenshots/2026-11-05-subcult-os-640.webp",
+      "thumbnailAlt": "Subcult OS interface captured November 5, 2026",
+      "liveUrl": "https://os.subcult.tv/"
+    },
+    {
+      "slug": "edda",
+      "title": "Edda",
+      "deliveryStatus": "In development; public playtest",
+      "periodLabel": "2026–present",
+      "year": 2026,
+      "repoUrl": "https://github.com/subculture-collective/edda",
+      "summary": "A tabletop roleplaying game run by a language-model game master, played in a browser or a terminal, where typed tools change the game state.",
+      "description": "You describe a campaign and a character; Edda builds the world, then answers each action with narration, choices and changes to quests, characters, places and combat. I built the Go server, the React web client and the Bubble Tea terminal client. It is being playtested.",
+      "problem": "A language model narrating a game drifts unless the facts of the world live outside the prose and the rules decide what a turn can change.",
+      "role": "Lead engineer",
+      "stack": [
+        "Go",
+        "PostgreSQL",
+        "pgvector",
+        "React",
+        "TypeScript",
+        "Bubble Tea"
+      ],
+      "highlights": [
+        "Built a turn loop in which the game master acts through typed tools for damage, conditions, experience, time and quests, and each result is saved as database state.",
+        "Added long-term memory: turns and facts are embedded in PostgreSQL with pgvector, and each block of ten turns is summarized."
+      ],
+      "architecture": [
+        "One Go server holds the rules, the tools and the PostgreSQL schema, and both clients use it. Owner accounts use the server’s model providers; every other account brings its own model key."
+      ],
+      "lessons": [
+        "A written conformance register for the SRD 5.2.1 rules lists what is not yet covered, so missing rules are recorded rather than implied."
+      ],
+      "media": [],
+      "brandBackground": "#171624",
+      "thumbnailUrl": "/assets/brands/edda.svg",
+      "thumbnailAlt": "Edda identity",
+      "liveUrl": "https://edda.subcult.tv"
+    },
+    {
+      "slug": "mantik",
+      "title": "Mantik",
+      "deliveryStatus": "Early development; paper trading only",
+      "periodLabel": "2026–present",
+      "year": 2026,
+      "repoUrl": "https://github.com/subculture-collective/mantik",
+      "summary": "A terminal-first system for paper-trading research that keeps research, decisions and operations apart and retains the evidence behind each step.",
+      "description": "Mantik trades paper money only: it has no live trading, and none of its strategies is qualified as profitable. I built the Go service, its PostgreSQL storage and the terminal app, with a synthetic demo that needs no database or credentials.",
+      "problem": "A loop that proposes and tests trading ideas needs a record of what was known, decided and done at each step, or its results cannot be checked later.",
+      "role": "Lead engineer",
+      "stack": [
+        "Go",
+        "PostgreSQL",
+        "Docker Compose"
+      ],
+      "highlights": [
+        "Built an HTTP service with bearer-token authentication and retained audit events, exceptions and recovery attempts, supervised from a terminal app.",
+        "Added market-data and SEC filing intake, replay at explicit information cutoffs, and strategy trials that count failed and unfinished attempts in each strategy family’s search total."
+      ],
+      "architecture": [
+        "A decision is finalized before its explanation is written, and the explanation cannot change it. Protective actions such as closing a position do not depend on a working language model."
+      ],
+      "lessons": [
+        "Failed and unfinished attempts belong in the record. Leaving them out makes a search look more successful than it was."
+      ],
+      "media": []
+    },
+    {
       "slug": "tadooer",
       "title": "Tadooer",
       "deliveryStatus": "Self-hosted release candidate",

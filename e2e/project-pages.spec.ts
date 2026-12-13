@@ -7,7 +7,7 @@ const { all: allProjects, featured: featuredProjects, selected: selectedProjects
 
 test.use({ reducedMotion: 'reduce' })
 
-test('selected directory exposes four studies and twelve other projects without JavaScript', async ({ browser }) => {
+test('selected directory exposes four studies and sixteen other projects without JavaScript', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } })
   const page = await context.newPage()
   await page.goto('/projects/')

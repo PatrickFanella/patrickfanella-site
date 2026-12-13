@@ -9,7 +9,7 @@ import selection from './selected-projects.json' with { type: 'json' }
 import studies from './project-case-studies.json' with { type: 'json' }
 import sources from './selected-project-sources.json' with { type: 'json' }
 import assets from './project-assets-provenance.json' with { type: 'json' }
-import { assembleCatalog, featuredSlugs } from './project-catalog.mjs'
+import { assembleCatalog, featuredSlugs, highlightedSlugs } from './project-catalog.mjs'
 
 export const catalog = assembleCatalog({
   portfolio: portfolio.projects,
@@ -18,6 +18,7 @@ export const catalog = assembleCatalog({
   sources: sources.sources,
   assets: assets.files,
   featured: featuredSlugs,
+  highlighted: highlightedSlugs,
   reviewedAt: { selection: selection.reviewedAt, studies: studies.reviewedAt },
 })
 
