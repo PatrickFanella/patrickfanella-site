@@ -53,7 +53,9 @@ test('every current and retained project page has its content, social metadata a
     await expect(page.locator('.project-detail')).toContainText(project.description || project.summary)
     await expect(page.locator('.project-detail header .project-facts')).toContainText(project.deliveryStatus ?? 'Status not stated in source')
     await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', project.summary)
-    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', `${project.title} | Patrick Fanella`)
+    // The title adds the tagline, when there is one, to say what the project is. The page capitalizes its first letter.
+    const title = `${project.tagline ? `${project.title}: ${project.tagline}` : project.title} | Patrick Fanella`
+    expect((await page.locator('meta[property="og:title"]').getAttribute('content'))?.toLowerCase()).toBe(title.toLowerCase())
     const image = await page.locator('meta[property="og:image"]').getAttribute('content')
     const card = await page.request.get(new URL(image!).pathname)
     expect(card.status()).toBe(200)

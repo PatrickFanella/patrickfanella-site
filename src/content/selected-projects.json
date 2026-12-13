@@ -218,6 +218,7 @@
     },
     {
       "slug": "zaal",
+      "tagline": "self-hosted live streaming with chat",
       "title": "Zaal",
       "deliveryStatus": "In development; public preview",
       "periodLabel": "2026–present",
@@ -250,6 +251,7 @@
     },
     {
       "slug": "subcult-os",
+      "tagline": "event software for small venues",
       "title": "Subcult OS",
       "deliveryStatus": "Alpha; public event discovery",
       "periodLabel": "2026–present",
@@ -285,6 +287,7 @@
     },
     {
       "slug": "edda",
+      "tagline": "tabletop RPG run by a language model",
       "title": "Edda",
       "deliveryStatus": "In development; public playtest",
       "periodLabel": "2026–present",
@@ -320,6 +323,7 @@
     },
     {
       "slug": "mantik",
+      "tagline": "paper-trading research system",
       "title": "Mantik",
       "deliveryStatus": "Early development; paper trading only",
       "periodLabel": "2026–present",
@@ -348,6 +352,7 @@
     },
     {
       "slug": "tadooer",
+      "tagline": "private task and calendar planner",
       "title": "Tadooer",
       "deliveryStatus": "Self-hosted release candidate",
       "periodLabel": "2026–present",
@@ -384,6 +389,7 @@
     },
     {
       "slug": "prichal",
+      "tagline": "control plane for AT Protocol account servers",
       "title": "Prichal",
       "deliveryStatus": "Private preview",
       "periodLabel": "2026–present",
@@ -420,6 +426,7 @@
     },
     {
       "slug": "arkhiv",
+      "tagline": "archive engine for print, audio and video",
       "title": "Arkhiv",
       "deliveryStatus": "Shared engine; consumer releases qualified separately",
       "periodLabel": "2026–present",
@@ -509,6 +516,7 @@
     },
     {
       "slug": "stupen",
+      "tagline": "practice coach with a coding workspace",
       "title": "Stupen",
       "summary": "A practice coach with learner-controlled assistance, a coding workspace and isolated execution for hands-on exercises.",
       "description": "I built the learning workflow, coach interface and exercise execution boundaries. Learners choose how much help to receive and connect their own model accounts. Run supports practice; Submit records canonical assessment and history.",
@@ -541,6 +549,7 @@
     },
     {
       "slug": "patchwork",
+      "tagline": "AT Protocol mutual-aid demonstration",
       "title": "Patchwork",
       "summary": "An AT Protocol mutual-aid demonstration with ingestion, neighborhood discovery, moderation and approximate-location privacy.",
       "description": "I built public-record ingestion, query workflows and the web interface around decentralized requests and offers. Public discovery uses an approximate location; finer disclosure is a separate, authorized step. The demo is not approved for arranging real help.",
@@ -575,6 +584,7 @@
     },
     {
       "slug": "left-field",
+      "tagline": "seat-level election research",
       "title": "Left Field",
       "deliveryStatus": "Public research application",
       "periodLabel": "Active in 2026",
@@ -609,6 +619,7 @@
     },
     {
       "slug": "headcount",
+      "tagline": "Twitch viewer and chat dashboard",
       "title": "Headcount",
       "deliveryStatus": "Public research dashboard",
       "periodLabel": "Active in 2026",
@@ -642,6 +653,7 @@
     },
     {
       "slug": "backline",
+      "tagline": "Discord community bot and dashboard",
       "title": "Backline",
       "deliveryStatus": "Release candidate; private pilot",
       "periodLabel": "2025–present",
@@ -676,6 +688,7 @@
     },
     {
       "slug": "pult",
+      "tagline": "one color palette across installed apps",
       "title": "Pult",
       "summary": "A Go terminal app that applies one palette across installed applications with previewable changes, ownership checks and recovery.",
       "description": "I built a theme application pipeline that plans file changes, records originals and can recover an interrupted run. Pult uses an application’s own theme mechanism where possible and recognizes configuration owned by other tools.",
@@ -706,6 +719,7 @@
     },
     {
       "slug": "subsets",
+      "tagline": "agent skill manager for the terminal",
       "title": "Subsets",
       "deliveryStatus": "Alpha; Linux tested",
       "periodLabel": "2026",
@@ -739,6 +753,7 @@
     },
     {
       "slug": "super-productivity-mcp",
+      "tagline": "MCP server for a local task manager",
       "title": "Super Productivity MCP",
       "summary": "A Go MCP server, in-app bridge and quick-add tool connecting assistants to a local task manager through explicit contracts.",
       "description": "I built the MCP suite and its shared task contracts. Scopes constrain each client’s access, and scheduling tools can preview changes before applying them. Current v20 compatibility evidence comes from fixtures and CI; the documented live desktop qualification is still incomplete.",
@@ -772,6 +787,7 @@
     },
     {
       "slug": "obsidian-plugin-metronome-tuner",
+      "tagline": "plugin for Obsidian",
       "title": "Metronome + Tuner",
       "deliveryStatus": "Desktop and mobile plugin",
       "periodLabel": "2026",

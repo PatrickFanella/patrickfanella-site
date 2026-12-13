@@ -33,7 +33,9 @@ The hand-maintained files each record `reviewedAt`. The join turns the selection
 ("November 16, 2026"), and the study file's into `studiesReviewedOn` for the study pages, so either
 file can be reviewed again on its own. A project page prints its pinned source's `evidence.reviewedOn`:
 the source's own `reviewedAt` when it has one (the four projects added on December 12, 2026), and
-otherwise the selection's. Each prints in its page's source note. Each featured project has a `tagline` in `selected-projects.json`.
+otherwise the selection's. Each prints in its page's source note. Each project has a `tagline` in `selected-projects.json`, a few words saying what it is; its page title
+adds it after the name ("Edda: Tabletop RPG run by a language model | Patrick Fanella"). A
+featured project must have one.
 
 The join throws when the files disagree: a study whose slug is not in the selection or whose project
 has no image or no `thumbnailUrl` (the study page uses the project's `socialImage`), a media file missing from the asset manifest, a featured slug that is not selected

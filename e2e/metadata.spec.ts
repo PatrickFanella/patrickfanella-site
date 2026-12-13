@@ -20,6 +20,8 @@ test('published pages expose consistent, page-specific metadata without JavaScri
     const description = await page.locator('meta[name="description"]').getAttribute('content')
     expect(title).toContain('Patrick Fanella')
     expect(description!.length).toBeGreaterThan(30)
+    // Longer descriptions are cut off in search results.
+    expect(description!.length, pathname).toBeLessThanOrEqual(160)
     if ((pathname.startsWith('/projects/') && pathname !== '/projects/') || (pathname.startsWith('/case-studies/') && pathname !== '/case-studies/')) {
       await expect(page.locator('meta[property="og:type"]')).toHaveAttribute('content', 'article')
     }
