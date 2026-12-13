@@ -1,6 +1,7 @@
 ---
 import { recruitingEmail } from '../content/contact'
 import resume from '../content/resume.json'
+import { catalog } from '../content/projects.mjs'
 import ContentPage from '../layouts/ContentPage.astro'
 ---
 <ContentPage title="Work with me | Patrick Fanella" description="Hire Patrick Fanella for contract and consulting work on backend services, PostgreSQL and search, integrations, and delivery. Fixed-price projects or hourly. Chicago or remote.">
@@ -25,7 +26,11 @@ import ContentPage from '../layouts/ContentPage.astro'
     </ul>
     <p>Rates are negotiable.</p>
   </section>
-  <p>My current client work is under an NDA, so it is not shown here. My own projects are on GitHub under <a href={resume.github}>PatrickFanella</a> and <a href="https://github.com/subculture-collective">subculture-collective</a>.</p>
+  <section aria-labelledby="selected">
+    <h2 class="group-title" id="selected">Selected projects</h2>
+    <ul class="selected">{catalog.featured.map(project => <li><strong><a href={project.study.path}>{project.title}</a></strong>. {project.summary} {project.liveUrl && <a href={project.liveUrl}>{new URL(project.liveUrl).host}</a>}</li>)}</ul>
+    <p>More of my projects are on GitHub under <a href={resume.github}>PatrickFanella</a> and <a href="https://github.com/subculture-collective">subculture-collective</a>.</p>
+  </section>
   <ul class="contact-links" aria-label="Profiles and résumé">
     <li><a href={resume.linkedin}>LinkedIn</a></li>
     <li><a href={resume.github}>GitHub</a></li>
@@ -41,7 +46,8 @@ import ContentPage from '../layouts/ContentPage.astro'
 .services dd { margin: .25rem 0 0; }
 .engagements { max-width: 65ch; padding-left: 1.25rem; }
 .engagements li + li { margin-top: .5rem; }
-section + p { margin-top: 1.5rem; }
+.selected { max-width: 65ch; padding-left: 1.25rem; margin-bottom: 1rem; }
+.selected li + li { margin-top: .75rem; }
 .contact-links { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; list-style: none; margin: 2rem 0 2.5rem; padding: 0; }
 .contact-links a { display: inline-block; padding: .5rem 0; }
 </style>
