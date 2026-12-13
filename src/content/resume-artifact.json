@@ -1,7 +1,7 @@
 {
   "path": "public/assets/patrick_fanella_resume.pdf",
   "filename": "Patrick_Fanella_Resume.pdf",
-  "sha256": "6c9e4329e80485cc49cd4c2bc321f1410c27c8a0ee71ed3366156ddf655f3600",
+  "sha256": "5f0d9f9730d2d11cbdb35ec2b24195c5fa7806fbc0143bce2c068dd1ce8f9dca",
   "pages": 1,
   "importedSource": {
     "repository": "subculture-collective/patrickfanella-co",
@@ -16,7 +16,7 @@
   "inputs": [
     {
       "path": "src/content/resume.json",
-      "sha256": "ef2be77f86d7f123bcbb239838d494e57eeb2f8601c9ce9a2157cce96b087e7c"
+      "sha256": "49b0f017615a35b4b60e901f6bb1758842a2ab15f004f556a1724ec81182204c"
     },
     {
       "path": "src/content/contact.ts",

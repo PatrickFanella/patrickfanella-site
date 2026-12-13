@@ -82,10 +82,10 @@ test('selected work exposes supported ownership, dated media and direct destinat
 
 
 for (const colorScheme of ['light', 'dark'] as const) for (const viewport of [{ width: 320, height: 740 }, { width: 390, height: 844 }]) {
-  test(`hiring context fits the first screen before GPU readiness at ${viewport.width} in ${colorScheme}`, async ({ page }) => {
+  test(`the client pitch fits the first screen before GPU readiness at ${viewport.width} in ${colorScheme}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme })
     await page.setViewportSize(viewport)
-    // No poured wait: hiring copy and actions must be usable during startup.
+    // No poured wait: the pitch and its actions must be usable during startup.
     await page.goto('/', { waitUntil: 'domcontentloaded' })
     for (const selector of ['.role', '.hero-proof', '.intro > p:nth-child(2)', '.hero .actions a:first-child', '.hero .actions a:last-child']) {
       const el = page.locator(selector)
@@ -104,13 +104,13 @@ for (const colorScheme of ['light', 'dark'] as const) for (const viewport of [{ 
   })
 }
 
-test('larger text and no-JS hero keep every hiring action readable', async ({ browser }) => {
+test('larger text and no-JS hero keep every action readable', async ({ browser }) => {
   const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 740 } })
   const page = await context.newPage()
   await page.goto('/')
   await page.evaluate(() => { document.documentElement.style.fontSize = '200%' })
   await expect(page.locator('.hero .actions')).toContainText('View selected work')
-  await expect(page.locator('.hero .actions')).toContainText('Résumé PDF')
+  await expect(page.locator('.hero .actions')).toContainText('Discuss a project')
   expect(await page.locator('html').evaluate(el => el.scrollWidth)).toBe(320)
   await context.close()
 })

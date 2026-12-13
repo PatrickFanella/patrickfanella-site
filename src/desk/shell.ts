@@ -43,8 +43,8 @@ export function startShell(form: HTMLFormElement, psql: Psql) {
         case 'projects':
           say(form.dataset.projectsReply!)
           link('Browse all projects and delivery statuses', '/projects/'); break
-        case 'resume': say('Senior backend and full-stack engineer. Go, Python, TypeScript and PostgreSQL. Chicago or remote.'); link('Read the résumé and download the PDF', '/resume/'); break
-        case 'contact': link(recruitingEmail, `mailto:${recruitingEmail}`); link('GitHub: PatrickFanella', resume.github); link('LinkedIn: Patrick Fanella', resume.linkedin); break
+        case 'resume': say('Independent backend and full-stack engineer taking contract and consulting work. Go, Python, TypeScript and PostgreSQL. Chicago or remote.'); link('Read the résumé and download the PDF', '/resume/'); break
+        case 'contact': link(recruitingEmail, `mailto:${recruitingEmail}`); link('What I take on and how to start', '/contact/'); link('GitHub: PatrickFanella', resume.github); link('LinkedIn: Patrick Fanella', resume.linkedin); break
         case 'search': {
           if (!args.length) { say('Usage: search <words>, for example search world record.'); break }
           const result = await psql.search(args.join(' '))

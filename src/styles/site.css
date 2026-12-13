@@ -315,7 +315,7 @@ main, .foot { position: relative; z-index: 1; }
 .featured-project figcaption { padding: 12px 24px 0; font: .75rem/1.5 var(--mono); color: var(--dim); }
 .featured-copy nav { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 
-/* Keep hiring context readable while the glyphs pour; the ink has a visible band of its own. */
+/* Keep the pitch readable while the glyphs pour; the ink has a visible band of its own. */
 .landing .hero .intro { gap: 10px; }
 .hero-depth { font-size: .875rem; }
 @media (max-width: 700px) {

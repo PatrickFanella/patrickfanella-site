@@ -6,8 +6,8 @@ import { catalog } from './projects.mjs'
 export const siteMetadata = {
   name: resume.name,
   origin: resume.website,
-  title: 'Patrick Fanella | Senior Backend & Full-Stack Engineer',
-  description: `Senior backend and full-stack engineer. Go, Python, TypeScript and PostgreSQL. ${NumberWord(catalog.studied.length)} engineering case studies, projects and résumé. Chicago or remote.`,
+  title: 'Patrick Fanella | Independent Backend & Full-Stack Engineer',
+  description: `Independent backend and full-stack engineer taking contract and consulting work in Go, Python, TypeScript and PostgreSQL. ${NumberWord(catalog.studied.length)} engineering case studies, projects and résumé. Chicago or remote.`,
   socialAlt: 'Patrick Fanella. Software, sound, culture. Ink in Motion identity.',
   lightColor: '#e9eff2',
   darkColor: '#10131e',
