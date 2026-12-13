@@ -15,7 +15,7 @@ const bench = recordedBench()
 const top = Math.max(...bench.bars)
 const width = (time: number) => `width: ${Math.max(1.5, time / top * 100)}%`
 ---
-<ContentPage title="Engineering desk | Patrick Fanella" description="Run the search from Clpr, a clip-sharing app by Patrick Fanella, in your browser: its Go code and PostgreSQL, with the SQL, timing, protocol bytes and query plans behind each search." readingSurface>
+<ContentPage title="Engineering desk | Patrick Fanella" description="Run Clpr’s clip search in your browser, Go code and PostgreSQL included, and see the SQL, timing and query plans behind each search." readingSurface>
   <div class="desk" data-desk data-pg="idle" data-clpr="idle">
     <h1>Engineering desk</h1>
     <p class="lead">This page runs the search from <a href="/case-studies/clpr/">Clpr</a>, a clip-sharing app I built, inside your browser: its Go code compiled to WebAssembly, and PostgreSQL in the same tab, over eight sample clips. Run a search, then look at what it did.</p>

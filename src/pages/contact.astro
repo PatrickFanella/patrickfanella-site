@@ -3,26 +3,51 @@ import { recruitingEmail } from '../content/contact'
 import resume from '../content/resume.json'
 import { catalog } from '../content/projects.mjs'
 import ContentPage from '../layouts/ContentPage.astro'
+
+// Each service is a row on this page and a serviceType in the page's structured data. The bodies
+// are HTML written here.
+const services = [
+  { name: 'Backend services and APIs', body: 'New services and features in Go, Python or TypeScript, with tests, migrations and a way to deploy them. <a href="/case-studies/clpr/">Clpr</a> has a Go API; <a href="/case-studies/rekolekt/">Rekolekt</a> runs on Python services.' },
+  { name: 'PostgreSQL and search', body: 'Slow queries, schema changes, full-text and vector search, and job queues that survive a restart. <a href="/case-studies/clpr-search/">How Clpr ranks and pages search</a> walks through one.' },
+  { name: 'Integrations', body: 'Partner, point-of-sale and delivery-platform APIs with retries, idempotent writes and reconciliation. At DeliverZero, integrations like these carried thousands of inventory and customer-status updates a week.' },
+  { name: 'Delivery and operations', body: 'CI, containers, monitoring, a written rollback for each release, and backups with a tested restore. I run my own products this way.' },
+]
+const aiServices = [
+  { name: 'Language-model features', body: 'Assistants, summaries, data extraction and search by meaning over your own documents. The model acts through typed tools that your code checks, the facts it relies on stay in your database, and the feature fails safely when the provider is down. I work with hosted models such as Claude and OpenAI’s, and with models you run yourself.' },
+  { name: 'Assistant access to your systems', body: 'MCP servers and APIs that let assistants read and change your data within set limits, with a dry run before any bulk change.' },
+  { name: 'AI consultation', body: 'Advice before you build: which tasks suit a model, which model to use, what each request will cost, how you will check the answers and where your customers’ data goes. You get written findings, and a small prototype when that answers the question faster. I also review AI features that are wrong too often, slow or costly, and set up coding agents for teams.' },
+]
+const hourly = { min: 100, max: 125 }
+const rate = `$${hourly.min}–${hourly.max} an hour`
+const seo = { service: { name: 'Backend, full-stack and AI integration consulting', services: [...services, ...aiServices].map(service => service.name), hourly } }
 ---
-<ContentPage title="Work with me | Patrick Fanella" description="Hire Patrick Fanella for contract and consulting work on backend services, PostgreSQL and search, integrations, and delivery. Fixed-price projects or hourly. Chicago or remote.">
+<ContentPage title="Work with me: backend and AI integration | Patrick Fanella" description={`Hire Patrick Fanella for backend services, PostgreSQL and search, integrations and AI features. Fixed price or ${rate}. Chicago or remote.`} seo={seo}>
   <h1>Work with me</h1>
-  <p class="lead contact-lead">I take contract and consulting work: building a backend, fixing one that is slow or fragile, or taking over one that nobody owns any more. Chicago or remote.</p>
+  <p class="lead contact-lead">I take contract and consulting work: building a backend, fixing one that is slow or fragile, taking over one that nobody owns any more, or adding AI features to a product. Chicago or remote.</p>
   <p class="contact-email"><a href={`mailto:${recruitingEmail}`}>{recruitingEmail}</a></p>
   <p>Send a few lines about what you are building, where it is stuck and when you need it.</p>
   <section aria-labelledby="take-on">
     <h2 class="group-title" id="take-on">What I take on</h2>
-    <dl class="services">
-      <div><dt>Backend services and APIs</dt><dd>New services and features in Go, Python or TypeScript, with tests, migrations and a way to deploy them. <a href="/case-studies/clpr/">Clpr</a> has a Go API; <a href="/case-studies/rekolekt/">Rekolekt</a> runs on Python services.</dd></div>
-      <div><dt>PostgreSQL and search</dt><dd>Slow queries, schema changes, full-text and vector search, and job queues that survive a restart. <a href="/case-studies/clpr-search/">How Clpr ranks and pages search</a> walks through one.</dd></div>
-      <div><dt>Integrations</dt><dd>Partner, point-of-sale and delivery-platform APIs with retries, idempotent writes and reconciliation. At DeliverZero, integrations like these carried thousands of inventory and customer-status updates a week.</dd></div>
-      <div><dt>Delivery and operations</dt><dd>CI, containers, monitoring, a written rollback for each release, and backups with a tested restore. I run my own products this way.</dd></div>
-    </dl>
+    <dl class="services">{services.map(service => <div><dt>{service.name}</dt><dd set:html={service.body} /></div>)}</dl>
+  </section>
+  <section aria-labelledby="ai">
+    <h2 class="group-title" id="ai">AI integration and consultation</h2>
+    <p class="ai-lead">I build language-model features you can test and rely on, and I help teams decide where a model is worth its cost and risk.</p>
+    <dl class="services">{aiServices.map(service => <div><dt>{service.name}</dt><dd set:html={service.body} /></div>)}</dl>
+    <h3 class="ai-proof-title">Where I have built this</h3>
+    <ul class="selected">
+      <li><strong><a href="/projects/edda/">Edda</a></strong>. A language model runs a tabletop game through typed tools for damage, quests and time, and each result is saved in PostgreSQL. It recalls earlier turns with pgvector and can route different tasks to different models, hosted or local.</li>
+      <li><strong><a href="/case-studies/rekolekt/">Rekolekt + HasanAra</a></strong>. Whisper transcribes hours of broadcasts, and every search result links back to its moment in the recording, because machine transcripts can be wrong.</li>
+      <li><strong><a href="/projects/mantik/">Mantik</a></strong>. In this paper-trading research system, a decision is final before the model writes its explanation, and protective actions such as closing a position do not depend on the model working.</li>
+      <li><strong><a href="/projects/super-productivity-mcp/">Super Productivity MCP</a></strong>. A Go MCP server gives assistants typed access to a local task manager, with a dry run before bulk changes.</li>
+      <li><strong><a href="/projects/subsets/">Subsets</a></strong>. Manages the skills that coding agents load, with a preview and a rollback for each change.</li>
+    </ul>
   </section>
   <section aria-labelledby="engagements">
     <h2 class="group-title" id="engagements">Ways to work together</h2>
     <ul class="engagements">
       <li><strong>Fixed price.</strong> A project with an agreed outcome, priced before work starts.</li>
-      <li><strong>Hourly, $100–125 an hour.</strong> Ongoing hours each week with your team, or a short review of a system or codebase with written findings.</li>
+      <li><strong>Hourly, {rate}.</strong> Ongoing hours each week with your team, or a short review of a system or codebase with written findings.</li>
     </ul>
     <p>Rates are negotiable.</p>
   </section>
@@ -44,6 +69,8 @@ import ContentPage from '../layouts/ContentPage.astro'
 .services { display: grid; gap: 1.25rem; max-width: 65ch; margin: 0; }
 .services dt { font-weight: 700; }
 .services dd { margin: .25rem 0 0; }
+.ai-lead { max-width: 65ch; margin: 0 0 1.25rem; }
+.ai-proof-title { margin: 1.75rem 0 .5rem; font-size: 1rem; }
 .engagements { max-width: 65ch; padding-left: 1.25rem; }
 .engagements li + li { margin-top: .5rem; }
 .selected { max-width: 65ch; padding-left: 1.25rem; margin-bottom: 1rem; }

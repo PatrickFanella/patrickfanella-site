@@ -6,9 +6,12 @@ Open Graph and Twitter cards, together with the site name, locale and image type
 Project and case-study social cards retain their existing overrides. Canonical and structured
 page URLs omit query strings; every URL names `https://patrickfanella.co`.
 
-The JSON-LD graph describes Patrick using the maintained résumé's name, headline and public
-GitHub/LinkedIn profiles. The homepage is a `ProfilePage` with that person as `mainEntity`;
-other pages are `WebPage` records linked to the same `WebSite`. No employment, dates,
+The JSON-LD graph describes Patrick using the maintained résumé's name, headline, city and public
+GitHub/LinkedIn profiles. Its `knowsAbout` list is the résumé's skills plus the AI work the Work
+with me page describes. The homepage is a `ProfilePage` with that person as `mainEntity`;
+other pages are `WebPage` records linked to the same `WebSite`. The Work with me page's
+`mainEntity` is a `Service` provided by that person: its `serviceType` lists the page's service
+names, and its offer carries the hourly range the page prints. No employment, dates,
 ratings, portrait or audience metrics are inferred. See Google's
 [profile-page guidance](https://developers.google.com/search/docs/appearance/structured-data/profile-page).
 The JSON is static, readable without JavaScript, and escapes `<` before insertion into its inert script.
@@ -39,8 +42,11 @@ and social platforms choose when to recrawl and refresh their cached presentatio
 
 ## Search indexing and case-study data
 
-The homepage description names the engineering stack and Chicago/remote availability already
-visible on the page. Current portfolio pages allow indexing and large image previews. Historical
+The homepage title and description name freelance backend and AI integration work, the stack and
+Chicago/remote availability, all visible on the page or one link away. Each description stays under
+160 characters, so a result shows it whole. A project page's title adds the project's tagline
+("Edda: Tabletop RPG run by a language model | Patrick Fanella"), because the name alone
+does not say what the project is. Current portfolio pages allow indexing and large image previews. Historical
 project detail pages outside the sixteen-project selection return their existing content with
 `noindex, follow`; they remain crawlable so search engines can read that directive. They are
 excluded from the sitemap. This follows the [robots metadata specification](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag).

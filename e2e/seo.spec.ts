@@ -84,6 +84,30 @@ test('case-study article and breadcrumb data match the rendered page without scr
   await context.close()
 })
 
+test('the Work with me page offers its services and rate in structured data that matches the page', async ({ browser }) => {
+  const context = await browser.newContext({ javaScriptEnabled: false })
+  const page = await context.newPage()
+  await page.goto('/')
+  await page.locator('.intro a[href="/contact/#ai"]').click()
+  await expect(page).toHaveURL(/\/contact\/#ai$/)
+  const data = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+  const node = (type: string) => data['@graph'].find((item: { '@type': string }) => item['@type'] === type)
+  const service = node('Service')
+  expect(node('WebPage').mainEntity['@id']).toBe(service['@id'])
+  expect(service.provider['@id']).toBe(node('Person')['@id'])
+  expect(node('Person').address.addressLocality).toBe('Chicago')
+  expect(service.serviceType).toEqual(await page.locator('dl.services dt').allTextContents())
+  const { priceCurrency, unitCode, minPrice, maxPrice } = service.offers.priceSpecification
+  expect([priceCurrency, unitCode]).toEqual(['USD', 'HUR'])
+  await expect(page.locator('.engagements')).toContainText(`$${minPrice}–${maxPrice} an hour`)
+  const ai = page.getByRole('region', { name: 'AI integration and consultation', exact: true })
+  await expect(ai.locator('dt')).toHaveCount(3)
+  for (const href of await ai.locator('a').evaluateAll(links => links.map(link => link.getAttribute('href')!))) {
+    expect((await page.request.get(href)).status(), href).toBe(200)
+  }
+  await context.close()
+})
+
 for (const colorScheme of ['light', 'dark'] as const) test(`SEO breadcrumbs fit narrow and enlarged layouts in ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
   for (const path of ['/case-studies/rekolekt/', '/projects/obsidian-plugin-metronome-tuner/']) {

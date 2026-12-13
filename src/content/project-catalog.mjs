@@ -166,7 +166,7 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
   for (const slug of featured) {
     if (!current.has(slug)) problems.push(`featured slug "${slug}" is not in selected-projects.json`)
     else if (!studyBySlug.has(slug)) problems.push(`featured slug "${slug}" has no study in project-case-studies.json`)
-    // The Desk shell's `projects` reply prints one for each featured project.
+    // A project page's title adds its tagline; a featured project must not fall back to its bare name.
     else if (!finished.get(slug)?.tagline) problems.push(`featured slug "${slug}" has no tagline in selected-projects.json`)
   }
   for (const slug of highlighted) {

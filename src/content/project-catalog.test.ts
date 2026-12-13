@@ -114,7 +114,7 @@ test('a current project without a pinned source fails and names the project', ()
 test('a featured slug that is not selected, or has no study, fails and names the slug', () => {
   expect(() => assembleCatalog({ ...fixture(), featured: ['alpha', 'old'] })).toThrow('featured slug "old" is not in selected-projects.json')
   expect(() => assembleCatalog({ ...fixture(), featured: ['alpha', 'beta'] })).toThrow('featured slug "beta" has no study in project-case-studies.json')
-  // The shell's projects reply prints a tagline for each featured project.
+  // A project page's title adds the tagline, and a featured project must have one.
   const data = fixture()
   data.selected[0] = project('alpha', { media: [shot], thumbnailUrl: '/assets/a.webp' })
   expect(() => assembleCatalog(data)).toThrow('featured slug "alpha" has no tagline in selected-projects.json')
