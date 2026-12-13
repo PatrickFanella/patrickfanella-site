@@ -3,7 +3,7 @@ import { recruitingEmail } from '../content/contact'
 import resume from '../content/resume.json'
 import ContentPage from '../layouts/ContentPage.astro'
 ---
-<ContentPage title="Work with me | Patrick Fanella" description="Hire Patrick Fanella for contract and consulting work on backend services, PostgreSQL and search, integrations, and delivery. Chicago or remote.">
+<ContentPage title="Work with me | Patrick Fanella" description="Hire Patrick Fanella for contract and consulting work on backend services, PostgreSQL and search, integrations, and delivery. Fixed-price projects or hourly. Chicago or remote.">
   <h1>Work with me</h1>
   <p class="lead contact-lead">I take contract and consulting work: building a backend, fixing one that is slow or fragile, or taking over one that nobody owns any more. Chicago or remote.</p>
   <p class="contact-email"><a href={`mailto:${recruitingEmail}`}>{recruitingEmail}</a></p>
@@ -20,11 +20,12 @@ import ContentPage from '../layouts/ContentPage.astro'
   <section aria-labelledby="engagements">
     <h2 class="group-title" id="engagements">Ways to work together</h2>
     <ul class="engagements">
-      <li>A fixed-scope project with an agreed result.</li>
-      <li>Ongoing hours each week, working with your team.</li>
-      <li>A short review of a system or codebase, with written findings.</li>
+      <li><strong>Fixed price.</strong> A project with an agreed outcome, priced before work starts.</li>
+      <li><strong>Hourly, $100–125 an hour.</strong> Ongoing hours each week with your team, or a short review of a system or codebase with written findings.</li>
     </ul>
+    <p>Rates are negotiable.</p>
   </section>
+  <p>My current client work is under an NDA, so it is not shown here. My own projects are on GitHub under <a href={resume.github}>PatrickFanella</a> and <a href="https://github.com/subculture-collective">subculture-collective</a>.</p>
   <ul class="contact-links" aria-label="Profiles and résumé">
     <li><a href={resume.linkedin}>LinkedIn</a></li>
     <li><a href={resume.github}>GitHub</a></li>
@@ -40,6 +41,7 @@ import ContentPage from '../layouts/ContentPage.astro'
 .services dd { margin: .25rem 0 0; }
 .engagements { max-width: 65ch; padding-left: 1.25rem; }
 .engagements li + li { margin-top: .5rem; }
+section + p { margin-top: 1.5rem; }
 .contact-links { display: flex; flex-wrap: wrap; gap: .25rem 1.5rem; list-style: none; margin: 2rem 0 2.5rem; padding: 0; }
 .contact-links a { display: inline-block; padding: .5rem 0; }
 </style>
