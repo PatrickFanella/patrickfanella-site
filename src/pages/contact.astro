@@ -28,7 +28,7 @@ import ContentPage from '../layouts/ContentPage.astro'
   </section>
   <section aria-labelledby="selected">
     <h2 class="group-title" id="selected">Selected projects</h2>
-    <ul class="selected">{catalog.featured.map(project => <li><strong><a href={project.study.path}>{project.title}</a></strong>. {project.summary} {project.liveUrl && <a href={project.liveUrl}>{new URL(project.liveUrl).host}</a>}</li>)}</ul>
+    <ul class="selected">{[...catalog.featured, ...catalog.highlighted].map(project => <li><strong><a href={project.study?.path ?? project.path}>{project.title}</a></strong>. {project.summary} {project.liveUrl && <a href={project.liveUrl}>{new URL(project.liveUrl).host}</a>}</li>)}</ul>
     <p>More of my projects are on GitHub under <a href={resume.github}>PatrickFanella</a> and <a href="https://github.com/subculture-collective">subculture-collective</a>.</p>
   </section>
   <ul class="contact-links" aria-label="Profiles and résumé">

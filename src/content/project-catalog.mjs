@@ -46,11 +46,12 @@
  *   socialImage: string,
  *   furtherStudies: { href: string, label: string }[],
  *   study?: Study,
- *   evidence?: { repo: string, sha: string, readmeUrl: string },
+ *   evidence?: { repo: string, sha: string, readmeUrl: string, reviewedOn: string },
  * }} Project
  * `media` carries its dimensions from the asset manifest. `current` is true for the selection and
  * false for retained historical pages. `displayName` names the product at `liveUrl`. `evidence` is
- * the pinned source the copy was reviewed against; every current project has one, and historical ones none.
+ * the pinned source the copy was reviewed against, and the date it was reviewed; every current project has
+ * one, and historical ones none.
  */
 /** @typedef {Project & { study: Study }} StudiedProject */
 /**
@@ -58,14 +59,18 @@
  * @property {SourceProject[]} portfolio portfolio.json `projects`
  * @property {SourceProject[]} selected selected-projects.json `projects`
  * @property {SourceStudy[]} studies project-case-studies.json `studies`
- * @property {{ repo: string, sha: string }[]} sources selected-project-sources.json `sources`
+ * @property {{ repo: string, sha: string, reviewedAt?: string }[]} sources selected-project-sources.json
+ * `sources`; a source with its own `reviewedAt` was reviewed later than the selection
  * @property {{ path: string, width: number, height: number }[]} assets project-assets-provenance.json `files`
  * @property {string[]} featured featured slugs, in display order
+ * @property {string[]} highlighted supporting slugs the home page also shows, in display order
  * @property {{ selection: string, studies: string }} reviewedAt those two files' `reviewedAt` (YYYY-MM-DD)
  */
 
 /** The four projects with a case study, in display order. */
 export const featuredSlugs = ['clpr', 'clustr', 'rekolekt', 'undertow']
+/** Projects without a case study that the home page and the Work with me page also list. */
+export const highlightedSlugs = ['zaal', 'subcult-os', 'edda', 'mantik']
 
 // Rules that used to be slug branches in the page templates.
 /** @type {Record<string, string>} The live product's name where it differs from the project title. */
@@ -90,15 +95,26 @@ export const assetPaths = project => [...new Set([
 /**
  * Join the content files into finished projects. Throws one Error naming every entry that disagrees.
  * @param {CatalogInput} input
- * @returns {{ all: Project[], selected: Project[], featured: StudiedProject[], supporting: Project[], studied: StudiedProject[], reviewedOn: string, studiesReviewedOn: string }}
+ * @returns {{ all: Project[], selected: Project[], featured: StudiedProject[], highlighted: Project[], supporting: Project[], studied: StudiedProject[], reviewedOn: string, studiesReviewedOn: string }}
  * `all` is every detail page: the portfolio in its own order with current entries overlaid, then
  * new selections. `studied` follows the study file's order. `reviewedOn` is the selection's review date
  * as the pages print it, for example "November 16, 2026"; `studiesReviewedOn` is the study file's, so
  * either file can be reviewed again on its own.
  */
-export function assembleCatalog({ portfolio, selected, studies, sources, assets, featured, reviewedAt }) {
+export function assembleCatalog({ portfolio, selected, studies, sources, assets, featured, highlighted, reviewedAt }) {
   /** @type {string[]} */
   const problems = []
+  /** @param {string} file @param {string} value */
+  const longDate = (file, value) => {
+    const date = new Date(`${value}T00:00:00Z`)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime())) {
+      problems.push(`${file}: reviewedAt must be a YYYY-MM-DD date, not ${value}`)
+      return ''
+    }
+    return date.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+  }
+  const reviewedOn = longDate('selected-projects.json', reviewedAt.selection)
+  const studiesReviewedOn = longDate('project-case-studies.json', reviewedAt.studies)
   const current = new Set(selected.map(project => project.slug))
   const dimensions = new Map(assets.map(file => [file.path, file]))
   const studyBySlug = new Map(studies.map(study => [study.slug, study]))
@@ -125,7 +141,12 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
       socialImage: isCurrent && !project.thumbnailUrl ? sharedCard : socialCardPath(project.slug),
       furtherStudies: furtherStudies[project.slug] ?? [],
       ...(study && { study: { ...study, path: `/case-studies/${study.slug}/` } }),
-      ...(source && { evidence: { repo: source.repo, sha: source.sha, readmeUrl: `https://github.com/${source.repo}/blob/${source.sha}/README.md` } }),
+      ...(source && { evidence: {
+        repo: source.repo,
+        sha: source.sha,
+        readmeUrl: `https://github.com/${source.repo}/blob/${source.sha}/README.md`,
+        reviewedOn: source.reviewedAt ? longDate(`selected-project-sources.json (${source.repo})`, source.reviewedAt) : reviewedOn,
+      } }),
     }
   }
 
@@ -148,17 +169,10 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
     // The Desk shell's `projects` reply prints one for each featured project.
     else if (!finished.get(slug)?.tagline) problems.push(`featured slug "${slug}" has no tagline in selected-projects.json`)
   }
-  /** @param {string} file @param {string} value */
-  const longDate = (file, value) => {
-    const date = new Date(`${value}T00:00:00Z`)
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(date.getTime())) {
-      problems.push(`${file}: reviewedAt must be a YYYY-MM-DD date, not ${value}`)
-      return ''
-    }
-    return date.toLocaleDateString('en-US', { dateStyle: 'long', timeZone: 'UTC' })
+  for (const slug of highlighted) {
+    if (!current.has(slug)) problems.push(`highlighted slug "${slug}" is not in selected-projects.json`)
+    else if (featured.includes(slug)) problems.push(`highlighted slug "${slug}" is already featured`)
   }
-  const reviewedOn = longDate('selected-projects.json', reviewedAt.selection)
-  const studiesReviewedOn = longDate('project-case-studies.json', reviewedAt.studies)
   if (problems.length) throw new Error(`Project catalog: the content files disagree.\n- ${problems.join('\n- ')}`)
 
   const pick = (/** @type {string[]} */ slugs) => slugs.map(slug => /** @type {StudiedProject} */ (finished.get(slug)))
@@ -166,6 +180,7 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
     all,
     selected: [...finished.values()],
     featured: pick(featured),
+    highlighted: highlighted.map(slug => /** @type {Project} */ (finished.get(slug))),
     supporting: [...finished.values()].filter(project => !featured.includes(project.slug)),
     studied: pick(studies.map(study => study.slug)),
     reviewedOn,

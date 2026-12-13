@@ -85,6 +85,30 @@
       "repo": "subculture-collective/obsidian-plugin-metronome-tuner",
       "sha": "8164f82ff705e9c658230e516be739ebb4c3e5f5",
       "readmeSha": "98922fea9121f9a13439bb11d135ee51caebddd8"
+    },
+    {
+      "repo": "subculture-collective/zaal",
+      "sha": "446b5caef700ba57caddbaea1587a4417095d7c5379178d45ecf7b199efecb27",
+      "readmeSha": "2c049900382ecbaf100db8e17df30307712de17daca7ee4e784816f9e3f80027",
+      "reviewedAt": "2026-12-12"
+    },
+    {
+      "repo": "subculture-collective/subcult-os",
+      "sha": "22f478100fab307ad7ebf2a5e92fe4e14b2d30c0",
+      "readmeSha": "50f2c7cc06b09db9afe0e97079a5007d989cc4b1",
+      "reviewedAt": "2026-12-12"
+    },
+    {
+      "repo": "subculture-collective/edda",
+      "sha": "9f412ca3c26f3e10ad41da9b7bd4df0c65028554",
+      "readmeSha": "d924259c7476770998b5e2cdb79b306ec8bedbcd",
+      "reviewedAt": "2026-12-12"
+    },
+    {
+      "repo": "subculture-collective/mantik",
+      "sha": "acede693cb2670cae3bd0ab3e167e298d4425429",
+      "readmeSha": "2ebf893b61c77591c5e9fdc57d3c236aa913d33e",
+      "reviewedAt": "2026-12-12"
     }
   ]
 }

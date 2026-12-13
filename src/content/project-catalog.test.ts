@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { assembleCatalog, assetPaths, socialCardPath, type SourceProject } from './project-catalog.mjs'
 import { catalog, projectsReply } from './projects.mjs'
 import { GET } from '../pages/sitemap.xml'
-const { all: allProjects, featured: featuredProjects, reviewedOn, selected: selectedProjects, studied: studiedProjects, studiesReviewedOn, supporting: supportingProjects } = catalog
+const { all: allProjects, featured: featuredProjects, highlighted: highlightedProjects, reviewedOn, selected: selectedProjects, studied: studiedProjects, studiesReviewedOn, supporting: supportingProjects } = catalog
 
 // Literal fixture data, so the join's rules are tested whatever the content files hold.
 const project = (slug: string, extra: Partial<SourceProject> = {}): SourceProject => ({
@@ -17,10 +17,11 @@ const fixture = () => ({
   studies: [study('alpha')],
   sources: [
     { repo: 'org/alpha', sha: 'abc123' }, { repo: 'org/old', sha: 'def456' }, { repo: 'org/not-alpha', sha: 'fff' },
-    { repo: 'org/beta', sha: 'b' }, { repo: 'org/rekolekt', sha: 'r' }, { repo: 'org/clpr', sha: 'c' },
+    { repo: 'org/beta', sha: 'b', reviewedAt: '2026-05-01' }, { repo: 'org/rekolekt', sha: 'r' }, { repo: 'org/clpr', sha: 'c' },
   ],
   assets: [{ path: '/assets/a.webp', width: 1280, height: 800 }],
   featured: ['alpha'],
+  highlighted: ['clpr', 'beta'],
   reviewedAt: { selection: '2026-03-09', studies: '2026-04-10' },
 })
 
@@ -33,6 +34,8 @@ test('each project is joined once with its study, source, media dimensions, soci
   expect(catalog.selected.map(item => item.slug)).toEqual(['alpha', 'beta', 'rekolekt', 'clpr'])
   expect(catalog.featured.map(item => item.slug)).toEqual(['alpha'])
   expect(catalog.supporting.map(item => item.slug)).toEqual(['beta', 'rekolekt', 'clpr'])
+  // Highlighted projects keep their own order, not the selection's.
+  expect(catalog.highlighted.map(item => item.slug)).toEqual(['clpr', 'beta'])
   expect(catalog.studied).toEqual(catalog.featured)
 
   const [old, alpha, beta, rekolekt, clpr] = catalog.all
@@ -40,7 +43,7 @@ test('each project is joined once with its study, source, media dimensions, soci
   expect(alpha.path).toBe('/projects/alpha/')
   expect(alpha.media).toEqual([{ ...shot, width: 1280, height: 800 }])
   expect(alpha.study).toEqual({ ...study('alpha'), path: '/case-studies/alpha/' })
-  expect(alpha.evidence).toEqual({ repo: 'org/alpha', sha: 'abc123', readmeUrl: 'https://github.com/org/alpha/blob/abc123/README.md' })
+  expect(alpha.evidence).toEqual({ repo: 'org/alpha', sha: 'abc123', readmeUrl: 'https://github.com/org/alpha/blob/abc123/README.md', reviewedOn: 'March 9, 2026' })
   expect(alpha.socialImage).toBe('/assets/projects/social/alpha.png')
   expect(alpha.displayName).toBe('ALPHA')
   expect(alpha.furtherStudies).toEqual([])
@@ -48,6 +51,8 @@ test('each project is joined once with its study, source, media dimensions, soci
   expect(beta.socialImage).toBe('/assets/brand/patrick/share-card.png')
   expect(beta.study).toBeUndefined()
   expect(beta.evidence?.repo).toBe('org/beta')
+  // A source reviewed after the selection carries its own date.
+  expect(beta.evidence?.reviewedOn).toBe('May 1, 2026')
   // A historical entry keeps its rendered card and takes no pinned source, even when one matches its slug.
   expect(old.socialImage).toBe('/assets/projects/social/old.png')
   expect(old.evidence).toBeUndefined()
@@ -76,6 +81,9 @@ test('a review date that is not a date fails and names its file', () => {
     .toThrow('selected-projects.json: reviewedAt must be a YYYY-MM-DD date, not March 9')
   expect(() => assembleCatalog({ ...fixture(), reviewedAt: { selection: '2026-03-09', studies: '2026-13-40' } }))
     .toThrow('project-case-studies.json: reviewedAt must be a YYYY-MM-DD date, not 2026-13-40')
+  const data = fixture()
+  data.sources[3] = { repo: 'org/beta', sha: 'b', reviewedAt: 'May 1' }
+  expect(() => assembleCatalog(data)).toThrow('selected-project-sources.json (org/beta): reviewedAt must be a YYYY-MM-DD date, not May 1')
 })
 
 test('a study without a project fails and names the study', () => {
@@ -112,6 +120,11 @@ test('a featured slug that is not selected, or has no study, fails and names the
   expect(() => assembleCatalog(data)).toThrow('featured slug "alpha" has no tagline in selected-projects.json')
 })
 
+test('a highlighted slug that is not selected, or is already featured, fails and names the slug', () => {
+  expect(() => assembleCatalog({ ...fixture(), highlighted: ['beta', 'old'] })).toThrow('highlighted slug "old" is not in selected-projects.json')
+  expect(() => assembleCatalog({ ...fixture(), highlighted: ['alpha'] })).toThrow('highlighted slug "alpha" is already featured')
+})
+
 test('a studied project needs a lead image, and every disagreement is reported together', () => {
   const data = fixture()
   data.selected[0] = project('alpha', { tagline: 'first letter' })
@@ -131,32 +144,37 @@ test('a studied project needs its own social card, so its study page never takes
 })
 
 // The real content files: importing projects.mjs runs the join, so a disagreement fails this file.
-test('the content files agree and give four studied projects, twelve others and 43 detail pages', () => {
+test('the content files agree and give four studied projects, sixteen others and 45 detail pages', () => {
   expect(featuredProjects.map(item => item.title)).toEqual(['Clpr', 'Clustr', 'Rekolekt + HasanAra', 'Undertow'])
   expect(studiedProjects.map(item => item.study.path)).toEqual(['/case-studies/clpr/', '/case-studies/clustr/', '/case-studies/rekolekt/', '/case-studies/undertow/'])
   expect(featuredProjects.map(item => item.displayName)).toEqual(['Clpr', 'Clustr', 'HasanAra', 'Undertow'])
   expect(studiedProjects.map(item => item.socialImage)).toEqual([
     '/assets/projects/social/clpr.png', '/assets/projects/social/clustr.png', '/assets/projects/social/rekolekt.png', '/assets/projects/social/undertow.png',
   ])
-  expect(supportingProjects).toHaveLength(12)
-  expect(selectedProjects).toHaveLength(16)
-  expect(allProjects).toHaveLength(43)
-  expect(allProjects.filter(item => !item.current)).toHaveLength(27)
+  expect(supportingProjects).toHaveLength(16)
+  expect(selectedProjects).toHaveLength(20)
+  expect(allProjects).toHaveLength(45)
+  expect(allProjects.filter(item => !item.current)).toHaveLength(25)
+  expect(highlightedProjects.map(item => [item.title, item.evidence?.reviewedOn])).toEqual([
+    ['Zaal', 'December 12, 2026'], ['Subcult OS', 'December 12, 2026'], ['Edda', 'December 12, 2026'], ['Mantik', 'December 12, 2026'],
+  ])
+  expect(featuredProjects.every(item => item.evidence?.reviewedOn === 'November 16, 2026')).toBe(true)
   expect(reviewedOn).toBe('November 16, 2026')
   expect(studiesReviewedOn).toBe('November 16, 2026')
   expect(projectsReply).toBe('Clpr: Twitch clip search and moderation. Clustr: Reddit community map in 2D and 3D. HasanAra: searchable broadcast archive. Undertow: browser music-video editor (live beta).')
   expect(featuredProjects.every(item => item.media.length === 2 && item.media.every(media => media.width > 0 && media.height > 0))).toBe(true)
 })
 
-test('the sitemap lists the four studies and the sixteen current projects, and no historical page', async () => {
+test('the sitemap lists the four studies and the twenty current projects, and no historical page', async () => {
   const xml = await GET().text()
   const paths = [...xml.matchAll(/<loc>https:\/\/patrickfanella\.co([^<]+)<\/loc>/g)].map(([, path]) => path)
   expect(paths.filter(path => /^\/case-studies\/(clpr|clustr|rekolekt|undertow)\/$/.test(path))).toEqual([
     '/case-studies/clpr/', '/case-studies/clustr/', '/case-studies/rekolekt/', '/case-studies/undertow/',
   ])
-  expect(paths.filter(path => /^\/projects\/./.test(path))).toHaveLength(16)
+  expect(paths.filter(path => /^\/projects\/./.test(path))).toHaveLength(20)
   expect(paths).toContain('/projects/pult/')
   expect(paths).toContain('/projects/stupen/')
+  expect(paths).toContain('/projects/zaal/')
   expect(paths).not.toContain('/projects/blacktower/')
   expect(paths).not.toContain('/projects/subcorp/')
   // Each studied project lists its two screenshots under its study and again under its project page.
