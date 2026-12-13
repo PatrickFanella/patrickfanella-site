@@ -1,6 +1,5 @@
 import type { ClprResult } from '../clpr-protocol'
 import type { PlanSample } from './plans'
-import { fixtureCount } from './recording.mjs'
 import { number, scan, planMarkup } from './render'
 
 export function startPlanView(root: HTMLElement, resize: (rows: number) => Promise<unknown>) {
@@ -19,7 +18,7 @@ export function startPlanView(root: HTMLElement, resize: (rows: number) => Promi
     const current = ++generation
     if (form.contains(document.activeElement)) status.focus()
     button.disabled = true; select.disabled = true; form.setAttribute('aria-busy', 'true')
-    status.textContent = 'Resizing generated clips, running VACUUM FULL and ANALYZE, then searching and comparing plans. Stop live mode cancels this work.'
+    status.textContent = 'Resizing the table and comparing plans. Stop cancels this.'
     try { await resize(Number(select.value)) }
     catch (error) { if (current === generation) status.textContent = String(error) }
     finally {
@@ -42,7 +41,7 @@ export function startPlanView(root: HTMLElement, resize: (rows: number) => Promi
       samples.set(event.rows, event.plan)
       const points = [...samples.values()].sort((a, b) => a.rows - b.rows)
       const sample = event.plan, chosen = scan(sample.natural.Plan) || sample.natural.Plan['Node Type']
-      status.textContent = `${number(event.rows)} clips: ${chosen}. Plans measured in this tab after ANALYZE; eight fixtures plus ${number(event.rows - fixtureCount)} generated clips. The selected size re-runs the handler too.`
+      status.textContent = `${number(event.rows)} clips: ${chosen}, measured in this tab.`
       output.innerHTML = planMarkup(points, sample, true)
     },
   }

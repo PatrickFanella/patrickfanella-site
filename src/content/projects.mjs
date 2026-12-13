@@ -21,6 +21,3 @@ export const catalog = assembleCatalog({
   highlighted: highlightedSlugs,
   reviewedAt: { selection: selection.reviewedAt, studies: studies.reviewedAt },
 })
-
-/** The Desk shell's `projects` reply: each featured project by its product name. */
-export const projectsReply = catalog.featured.map(project => `${project.displayName}: ${project.tagline}.`).join(' ')

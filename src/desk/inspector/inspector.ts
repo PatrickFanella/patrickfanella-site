@@ -3,8 +3,8 @@ import { responseMarkup, sqlMarkup, timingMarkup, wireMarkup } from './render'
 import { startPlanView } from './plan-view'
 import { fixtureCount } from './recording.mjs'
 
-/** HTML sections remain readable without script; only this module turns them into tabs.
- *  The psql pane decides whether the inspector is visible; this module only fills it. */
+/** The tabs under "See what happened". The sections stay readable without script; this module turns
+ *  them into tabs and swaps the recorded run for a search from this tab and back. */
 export function startInspector(root: HTMLElement, resize: (rows: number) => Promise<unknown>) {
   const plans = startPlanView(root, resize)
   const recorded = [...root.querySelectorAll<HTMLElement>('[data-inspector-request], [data-inspector-response], [data-inspector-sql], [data-inspector-timing], [data-inspector-wire], [data-plan-status], [data-plan-output]')]
@@ -46,7 +46,9 @@ export function startInspector(root: HTMLElement, resize: (rows: number) => Prom
     },
     render(event: ClprResult) {
       root.dataset.mode = 'live'; provenance.hidden = true; form.hidden = false
-      root.querySelector<HTMLElement>('[data-inspector-request]')!.textContent = `GET ${event.url} · HTTP ${event.response.status} · measured in this tab on ${event.rows.toLocaleString('en-US')} clips (${fixtureCount} fixtures, ${event.rows - fixtureCount} generated)`
+      const clips = event.rows === fixtureCount ? `${fixtureCount} sample clips`
+        : `${event.rows.toLocaleString('en-US')} clips (${fixtureCount} sample, ${(event.rows - fixtureCount).toLocaleString('en-US')} generated)`
+      root.querySelector<HTMLElement>('[data-inspector-request]')!.textContent = `GET ${event.url} · HTTP ${event.response.status} · ${clips}, run in this tab`
       for (const [name, render] of [['response', responseMarkup], ['sql', sqlMarkup], ['timing', timingMarkup], ['wire', wireMarkup]] as const) {
         root.querySelector<HTMLElement>(`[data-inspector-${name}]`)!.innerHTML = render(event)
       }

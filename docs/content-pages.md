@@ -25,18 +25,15 @@ thumbnail and media files with their `srcSet` candidates). `src/content/projects
 to the checked-in files; only the two asset scripts below open them elsewhere. It is plain JavaScript with JSON import
 attributes, so Astro, Vitest, Playwright and plain node scripts import the same `catalog` with no
 build step or generated copy. Pages read `catalog.all`, `selected`, `featured`, `highlighted`,
-`supporting` and `studied`, with `reviewedOn` and `studiesReviewedOn`; `projects.mjs` also exports `projectsReply`,
-the Desk shell's `projects` reply. Types come from `project-catalog.mjs`.
-The project and case-study pages, the landing page, the Desk, the sitemap and `ProjectMedia.astro`
+`supporting` and `studied`, with `reviewedOn` and `studiesReviewedOn`. Types come from `project-catalog.mjs`.
+The project and case-study pages, the landing page, the sitemap and `ProjectMedia.astro`
 read those and do not open the JSON files.
 
 The hand-maintained files each record `reviewedAt`. The join turns the selection's into `reviewedOn`
 ("November 16, 2026"), and the study file's into `studiesReviewedOn` for the study pages, so either
 file can be reviewed again on its own. A project page prints its pinned source's `evidence.reviewedOn`:
 the source's own `reviewedAt` when it has one (the four projects added on December 12, 2026), and
-otherwise the selection's. Each prints in its page's source note. Each featured project has a `tagline` in `selected-projects.json`;
-`projectsReply` joins the featured projects' product names and taglines for the Desk shell
-([desk-shell.md](desk-shell.md)).
+otherwise the selection's. Each prints in its page's source note. Each featured project has a `tagline` in `selected-projects.json`.
 
 The join throws when the files disagree: a study whose slug is not in the selection or whose project
 has no image or no `thumbnailUrl` (the study page uses the project's `socialImage`), a media file missing from the asset manifest, a featured slug that is not selected
@@ -49,7 +46,7 @@ catalog for its pages, study paths and counts, so it fails on the same disagreem
 scripts rewrite files the join reads (the asset manifest and the selection), so they read their own
 inputs and take only the path rules from `project-catalog.mjs`; a stale manifest cannot stop them.
 The e2e specs take project paths, counts and the review dates from the catalog; the unit test states
-the counts, the featured four, the review date and the shell reply literally.
+the counts, the featured four and the review date literally.
 
 The four product stories at `/case-studies/<slug>/` read `project-case-studies.json`. Each includes
 scope, current delivery status, implementation choices, tradeoffs and evidence limits. Public

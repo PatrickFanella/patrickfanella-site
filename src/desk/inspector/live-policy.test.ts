@@ -21,10 +21,10 @@ test('live policy enforces measured budgets and rejects stale measurements', () 
   meta.memory.peakBytes = meta.budget.maxPeakRssBytes
   expect(gate().allowed).toBe(true)
   meta.memory.peakBytes++
-  expect(gate()).toEqual({ allowed: false, reason: 'Clpr live mode is off: recorded peak memory exceeds the 2,048 MiB budget.' })
+  expect(gate()).toEqual({ allowed: false, reason: 'Searching here is off: the recorded peak memory is over its 2,048 MiB budget.' })
   meta.memory.peakBytes = baselinePeak
   meta.sourceFingerprint = 'changed'
-  expect(gate()).toMatchObject({ allowed: false, reason: expect.stringContaining('new recording') })
+  expect(gate()).toMatchObject({ allowed: false, reason: expect.stringContaining('recorded again') })
   meta.sourceFingerprint = hash
   meta.budget.maxPeakRssBytes++
   expect(gate().allowed).toBe(false)
@@ -32,5 +32,5 @@ test('live policy enforces measured budgets and rejects stale measurements', () 
   meta.clprCommit = 'changed'
   expect(gate().allowed).toBe(false)
   meta.clprCommit = measuredManifest.commit
-  expect(liveGate(recorded(), hash, { ...measuredManifest, wasm: { gzipBytes: 6000001 } })).toEqual({ allowed: false, reason: 'Clpr live mode is off: compressed Wasm exceeds the 6 MB budget.' })
+  expect(liveGate(recorded(), hash, { ...measuredManifest, wasm: { gzipBytes: 6000001 } })).toEqual({ allowed: false, reason: "Searching here is off: Clpr's compressed WebAssembly is over its 6 MB budget." })
 })

@@ -36,7 +36,7 @@ frontmatter, the tests, the worker and the page scripts all import it.
 
 `checkoutLiveGate` in `live-policy.ts` builds the gate for a checkout from that fingerprint
 and the size of the pinned `search.wasm.gz` on disk. The Desk page and the browser tests both
-use it, so a test skips live mode exactly when the page disables it.
+use it, so a test that needs Clpr running skips exactly when the page turns the search off.
 
 ## Reproduce or update
 
@@ -90,10 +90,10 @@ demo measurement, not a promise about the visitor's device or the whole desk's m
 
 Download size is the sum of distinct response payloads served to the worker, including Go,
 PGlite, extensions and migrations; it excludes HTTP headers and the desk UI. Compressed Wasm
-bytes are checked against the actual pinned gzip file. The start button states total MB and
-sampled peak MiB, while the recorded caption explains the method, budget and startup duration.
+bytes are checked against the actual pinned gzip file. The hint under the search form states the
+download in MB and the sampled peak in MiB; "Under the hood" gives the method, budget and startup duration.
 
-Astro disables live mode when either limit is exceeded, measurements are missing, or the
+Astro turns the search off when either limit is exceeded, measurements are missing, or the
 worker/artifact/budget differs from the record. The script checks that gate as well as disabling
 the button. A recording over budget still builds complete static evidence. Live-only tests are
 explicitly skipped with the recorded policy reason; static evidence and policy tests still run.
@@ -116,6 +116,6 @@ commits or has extra repository permissions.
 
 Checks include schema/provenance and raw-byte totals, source/worker hash matching, both memory
 and size boundaries, missing/stale measurements, renderer escaping, all five panels without
-scripts, no eager large downloads, measured button text, denied-button enforcement, live searches,
+scripts, no eager large downloads, the measured download and memory hint, denied-button enforcement, live searches,
 and returning to the recorded inspector after stop. Keyboard, accessibility and narrow-layout
 checks apply to both the recorded and live content.

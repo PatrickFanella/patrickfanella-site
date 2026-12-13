@@ -8,7 +8,7 @@ const { meta, results } = parseRecording(raw)
 // The file holds exactly what the recorder writes: no field missing, none unknown.
 assert.deepEqual({ schemaVersion: 1, meta, results }, raw)
 const fingerprint = sourceFingerprint(createHash('sha256'), readFileSync)
-console.log(`Clpr recording valid: ${results.length} sizes, ${meta.ciRun ? 'CI' : 'local'} provenance, ${meta.recordedAt}; its sources ${meta.sourceFingerprint === fingerprint ? 'match this checkout' : 'have changed since, so live mode is off'}.`)
+console.log(`Clpr recording valid: ${results.length} sizes, ${meta.ciRun ? 'CI' : 'local'} provenance, ${meta.recordedAt}; its sources ${meta.sourceFingerprint === fingerprint ? 'match this checkout' : 'have changed since, so searching on the desk is off'}.`)
 if (process.argv.includes('--built')) {
   const built = JSON.parse(readFileSync('dist/_astro/clpr-recording-build.json', 'utf8'))
   assert.equal(built.sourceFingerprint, fingerprint, 'dist/ was built from other sources than this checkout')
