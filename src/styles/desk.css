@@ -86,7 +86,17 @@
 
 /* Folded details */
 .desk-more { margin-top: 1.25rem; border-top: 1px solid var(--line); padding-top: .75rem; }
-.desk-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font: 600 .8125rem/1.4 var(--mono); }
+.desk-more > summary { min-height: 44px; display: flex; align-items: center; gap: .75rem; cursor: pointer; font: 600 .8125rem/1.4 var(--mono); list-style: none; }
+.desk-more > summary::-webkit-details-marker { display: none; }
+/* A flex summary loses the browser's triangle, so this chevron stands in: right when folded, down when open. */
+.desk-more > summary::before {
+  content: ''; flex: none; width: .5rem; height: .5rem; margin-inline: .2rem .05rem;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform var(--t-2) var(--ease-out);
+}
+.desk-more[open] > summary::before { transform: translateY(-.15rem) rotate(45deg); }
+.desk-more > summary:hover { color: var(--cobalt); }
+@media (prefers-reduced-motion: reduce) { .desk-more > summary::before { transition: none; } }
 .desk-more h3 { margin: 1.25rem 0 .5rem; font: 800 1.5rem/1.1 var(--display); }
 .desk-hood { margin-top: 3rem; }
 .desk-hood dl { margin: .5rem 0 0; font-size: .9375rem; }

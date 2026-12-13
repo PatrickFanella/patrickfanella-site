@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { test, expect } from './fixtures'
+import { recordedLiveGate } from './recording-policy'
 
 // The desk shares boot.ts and ContentPage with the other pages, so a markup change on one page can
 // break it without a merge conflict. These run it the same way as / and /motion/.
@@ -13,7 +14,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('Engineering desk')
       await expect(page.locator('[data-theme-switch]')).toHaveAccessibleName(colorScheme === 'dark' ? 'Theme: Dark' : 'Theme: Light')
       await expect(page.getByRole('heading', { level: 2 })).toHaveText(['1 Run a search', '2 See what happened', '3 Why the index matters'])
-      await expect(page.getByRole('button', { name: 'Run search' })).toBeEnabled()
+      // A stale or over-budget recording turns the search off; the page says why.
+      await expect(page.getByRole('button', { name: 'Run search' })).toBeEnabled({ enabled: recordedLiveGate.allowed })
       await expect(page.getByRole('button', { name: 'Run the benchmark' })).toBeEnabled()
       const { violations } = await new AxeBuilder({ page }).analyze()
       expect(violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(' ')).join(', ')})`)).toEqual([])
@@ -32,6 +34,25 @@ test('the desk fits phone and desktop widths at double text size', async ({ page
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
       expect(overflow, `desk at ${width}px and ${fontSize} text`).toBeLessThanOrEqual(1)
     }
+  }
+})
+
+test('the two folded sections show a chevron that turns when opened', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/desk/')
+  for (const name of ['Query plan and startup log', 'Under the hood']) {
+    const summary = page.locator('.desk-more > summary', { hasText: name })
+    const chevron = () => summary.evaluate(el => {
+      const style = getComputedStyle(el, '::before')
+      return { content: style.content, width: parseFloat(style.width), border: style.borderRightWidth, transform: style.transform }
+    })
+    const folded = await chevron()
+    expect(folded.content, name).toBe('""')
+    expect(folded.width, name).toBeGreaterThan(0)
+    expect(folded.border, name).toBe('2px')
+    await summary.click()
+    await expect(summary.locator('xpath=..')).toHaveAttribute('open', '')
+    expect((await chevron()).transform, name).not.toBe(folded.transform)
   }
 })
 
