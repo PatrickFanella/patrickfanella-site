@@ -1,8 +1,8 @@
 // PostgreSQL in a module worker, so seeding 50,008 rows and running the queries never touch the
-// main thread, where the ink draws. PGlite is bundled from npm and served from this origin, so the
+// main thread. PGlite is bundled from npm and served from this origin, so the
 // worker runs under `worker-src 'self'`; WebAssembly still needs 'wasm-unsafe-eval' in script-src.
 import { PGlite } from '@electric-sql/pglite'
-import { SEARCH_SQL, COUNT_SQL, QUERY, searchTerms, type PgRequest, type Run, type PgEvent } from './pg-protocol'
+import { SEARCH_SQL, COUNT_SQL, QUERY, type PgRequest, type Run, type PgEvent } from './pg-protocol'
 import { replies } from './worker-replies'
 
 // When Emscripten cannot fetch or compile PGlite's WebAssembly, it rejects a promise inside
@@ -100,18 +100,8 @@ async function main() {
     const bytes = (await pg.query<{ bytes: number }>('SELECT pg_database_size(current_database())::float8 AS bytes')).rows[0].bytes
     post({ ev: 'stats', bytes, queries })
   }
-  // Serialize requests so the displayed plan, rows and count always belong to one search.
-  serve(async (request) => {
-    if (request.ev === 'stats') { await stats(); return }
-    const query = searchTerms(request.words)
-    if (!query) throw new Error('Use search followed by words or numbers.')
-    const run = await batch(pg, query)
-    queries++
-    const matches = (await pg.query<{ title: string; creator_name: string; vote_score: number }>(SEARCH_SQL, [query])).rows
-    queries++
-    const count = (await pg.query<{ n: number }>(COUNT_SQL, [query])).rows[0].n
-    return { query, run, total: count, rows: matches.map((r) => ({ title: r.title, creator: r.creator_name, votes: r.vote_score })) }
-  })
+  // The page asks for the database's size once a second while the benchmark is done.
+  serve(stats)
   // Publish readiness only after the request listener exists.
   post({ ev: 'bench', kind: 'idx', run: idx, rows: found.map((r) => ({ title: r.title, creator: r.creator_name, votes: r.vote_score })), total })
   await stats()

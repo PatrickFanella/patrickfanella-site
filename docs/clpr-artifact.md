@@ -22,14 +22,13 @@ The site build is entirely offline after `npm ci`: it consumes the checked-in
 artifact. It does not depend on GitHub being reachable during a visitor's session.
 Both workers and their large dependencies load only after an explicit button click.
 
-Clpr live mode runs its PostgreSQL search path on eight fixture clips. It does not
-run OpenSearch or embeddings. `search world record` returns the prototype's two
-ranked clips. The psql pane shows Clpr's HTTP status and JSON; its measured request
-time includes Go, pgx and PostgreSQL. The separate SQL benchmark retains the
-50,008-row index comparison and reports query times. Inspector panels and detailed
-SQL/wire capture belong to later issues.
+The desk's search runs Clpr's PostgreSQL search path on eight fixture clips. It does not
+run OpenSearch or embeddings. A search for "world record" returns the prototype's two
+ranked clips. The inspector shows Clpr's HTTP status and JSON; its measured request
+time includes Go, pgx and PostgreSQL. The separate benchmark keeps the
+50,008-row index comparison and reports query times.
 
-Stop live mode terminates its worker and rejects pending requests. Failed downloads,
+Stop terminates the worker and rejects pending requests. Failed downloads,
 integrity checks, migrations or runtime startup leave the recorded benchmark visible
 and allow retry. Slow downloads stay cancellable and are not treated as failures.
 

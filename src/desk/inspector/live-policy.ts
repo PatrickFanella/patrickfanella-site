@@ -14,10 +14,10 @@ const memoryBudget = `${(policy.maxPeakRssBytes / 2 ** 20).toLocaleString('en-US
  */
 export function liveGate(meta: RecordingMeta, fingerprint: string, manifest: { commit: string; wasm: { gzipBytes: number } }) {
   let reason = ''
-  if (manifest.wasm.gzipBytes > policy.maxWasmGzipBytes) reason = `Clpr live mode is off: compressed Wasm exceeds the ${wasmBudget} budget.`
-  else if (meta.memory.peakBytes > policy.maxPeakRssBytes) reason = `Clpr live mode is off: recorded peak memory exceeds the ${memoryBudget} budget.`
+  if (manifest.wasm.gzipBytes > policy.maxWasmGzipBytes) reason = `Searching here is off: Clpr's compressed WebAssembly is over its ${wasmBudget} budget.`
+  else if (meta.memory.peakBytes > policy.maxPeakRssBytes) reason = `Searching here is off: the recorded peak memory is over its ${memoryBudget} budget.`
   else if (meta.sourceFingerprint !== fingerprint || meta.clprCommit !== manifest.commit || meta.wasmGzipBytes !== manifest.wasm.gzipBytes
-    || meta.budget.maxWasmGzipBytes !== policy.maxWasmGzipBytes || meta.budget.maxPeakRssBytes !== policy.maxPeakRssBytes) reason = 'Clpr live mode is off: the worker or its budget changed since this recording. A new recording is needed.'
+    || meta.budget.maxWasmGzipBytes !== policy.maxWasmGzipBytes || meta.budget.maxPeakRssBytes !== policy.maxPeakRssBytes) reason = 'Searching here is off until the run is recorded again: the worker or its budget changed since.'
   return { allowed: !reason, reason }
 }
 

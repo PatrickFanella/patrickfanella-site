@@ -1,92 +1,85 @@
 ---
-import { catalog, projectsReply } from '../../content/projects.mjs'
-import SiteHeader from '../../components/SiteHeader.astro'
-import { recruitingEmail } from '../../content/contact'
-import resume from '../../content/resume.json'
-import Page from '../../layouts/Page.astro'
+import ContentPage from '../../layouts/ContentPage.astro'
 import Inspector from '../../desk/inspector/Inspector.astro'
-const { featured: featuredProjects } = catalog
+import data from '../../desk/inspector/recorded-run.json'
+import { parseRecording, tableSizes } from '../../desk/inspector/recording.mjs'
+import { checkoutLiveGate } from '../../desk/inspector/live-policy'
+import { manifest } from '../../desk/clpr-protocol'
+import { recordedBench } from '../../desk/pane-modes'
+import '../../styles/desk.css'
+const { meta } = parseRecording(data)
+const gate = checkoutLiveGate(meta)
+const mib = (bytes: number) => Math.ceil(bytes / 1048576).toLocaleString('en-US')
+const download = Math.round(meta.downloadBytes / 1e6)
+const bench = recordedBench()
+const top = Math.max(...bench.bars)
+const width = (time: number) => `width: ${Math.max(1.5, time / top * 100)}%`
 ---
-<Page title="Engineering Desk | Patrick Fanella" description="Inspect Clpr’s pinned Go search code, PostgreSQL queries, protocol traffic and query plans in an interactive engineering desk by Patrick Fanella." bodyClass="desk" noscript={false}>
-  <!-- Without ink, a still solid pane avoids compositing a very tall protocol
-       transcript through backdrop blur on phone GPUs. Keep the existing tokens. -->
-  <noscript><style is:inline>.desk .wm .pane { animation: none; backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--desk-pane-solid); }</style></noscript>
-  <a class="skip" href="#about">Skip to the desk</a>
+<ContentPage title="Engineering desk | Patrick Fanella" description="Run the search from Clpr, a clip-sharing app by Patrick Fanella, in your browser: its Go code and PostgreSQL, with the SQL, timing, protocol bytes and query plans behind each search." readingSurface>
+  <div class="desk" data-desk data-pg="idle" data-clpr="idle">
+    <h1>Engineering desk</h1>
+    <p class="lead">This page runs the search from <a href="/case-studies/clpr/">Clpr</a>, a clip-sharing app I built, inside your browser: its Go code compiled to WebAssembly, and PostgreSQL in the same tab, over eight sample clips. Run a search, then look at what it did.</p>
 
-  <SiteHeader>
-    <nav class="tags" aria-label="Panes">
-      <button type="button" data-go="1" style="--acc: var(--desk-1)" aria-label="Pane 1, about" aria-keyshortcuts="Alt+1" aria-current="true">1</button>
-      <button type="button" data-go="2" style="--acc: var(--desk-2)" aria-label="Pane 2, projects" aria-keyshortcuts="Alt+2">2</button>
-      <button type="button" data-go="3" style="--acc: var(--desk-3)" aria-label="Pane 3, psql" aria-keyshortcuts="Alt+3">3</button>
-      <button type="button" data-go="4" style="--acc: var(--desk-4)" aria-label="Pane 4, log" aria-keyshortcuts="Alt+4">4</button>
-      <button type="button" data-go="5" style="--acc: var(--desk-5)" aria-label="Pane 5, process" aria-keyshortcuts="Alt+5">5</button>
-    </nav>
-  </SiteHeader>
-
-  <main class="wm">
-    <section class="pane about" id="about" data-pane="1" tabindex="-1" aria-labelledby="p1">
-      <header class="ptitle"><b class="pname" id="p1"><i aria-hidden="true">1</i>about</b><span>visitor@patrickfanella.co: ~</span></header>
-      <div class="pbody">
-        <p class="cmdline"><span class="ps1">~</span> $ whoami</p>
-        <h1 id="name" class="desk-name poured" data-pour-in><span data-word>Patrick</span> <span data-word>Fanella</span></h1>
-        <p class="role">Independent backend and full-stack engineer</p>
-        <p class="pitch">I build and run services in Go, Python and TypeScript on PostgreSQL. At DeliverZero I built the inventory, returns and partner integrations that cut manual operations work by about 25%. I take contract and consulting work, in Chicago or remote.</p>
-        <ul class="links" aria-label="Contact and code">
-          <li><a href={`mailto:${recruitingEmail}`} data-bleed="y">{recruitingEmail}</a></li>
-          <li><a href={resume.github} data-bleed="c">GitHub</a></li>
-          <li><a href={resume.linkedin} data-bleed="o">LinkedIn</a></li>
-          <li><a href="/resume/" data-bleed="y">Résumé</a></li>
-        </ul>
-        <form class="shell" data-shell data-projects-reply={projectsReply} hidden>
-          <label for="command"><span class="ps1">~</span> $ <span class="sr-only">Desk command</span></label>
-          <input id="command" name="command" autocomplete="off" spellcheck="false" maxlength="200" aria-describedby="shell-help" />
-          <button type="submit">Run</button>
-          <p id="shell-help">Type help for commands. Up and Down recall command history.</p>
-        </form>
-        <div class="shell-output" data-shell-output role="log" aria-label="Command output" aria-live="polite" aria-relevant="additions" tabindex="0"></div>
-      </div>
+    <section class="desk-step" aria-labelledby="desk-search">
+      <h2 class="group-title" id="desk-search"><span class="desk-num" aria-hidden="true">1</span> Run a search</h2>
+      <form class="desk-form" data-desk-search data-needs-script>
+        <label for="desk-words">Search the sample clips</label>
+        <div class="desk-row">
+          <input id="desk-words" name="words" value="world record" autocomplete="off" spellcheck="false" maxlength="200" aria-describedby="desk-search-hint" />
+          <button class="btn primary" type="submit" data-desk-run disabled={!gate.allowed}>Run search</button>
+          <button class="btn" type="button" data-desk-stop="search" aria-label="Stop the search" hidden>Stop</button>
+        </div>
+        <p class="desk-hint" id="desk-search-hint">The first search downloads about {download} MB and takes a few seconds to start. In testing, Chrome used up to {mib(meta.memory.peakBytes)} MiB of memory.</p>
+      </form>
+      <p class="desk-status" data-clpr-status role="status" tabindex="-1">{gate.reason}</p>
+      <noscript><p>Running a search needs JavaScript. The recorded search below shows every step.</p></noscript>
     </section>
 
-    <section class="pane projects" data-pane="2" tabindex="-1" aria-labelledby="p2" style="--i: 1">
-      <header class="ptitle"><h2 class="pname" id="p2"><i aria-hidden="true">2</i>projects</h2><span>ls ~/projects</span></header>
-      <div class="pbody">
-        <ol class="work">{featuredProjects.map(project => <li>
-          <h3><a href={project.study.path} data-bleed="c">{project.title}</a><span>{project.deliveryStatus}</span></h3>
-          <p>{project.summary}</p>
-        </li>)}</ol>
-        <p class="more-work">Browse the <a href="/projects/">selected project list</a>.</p>
-      </div>
+    <section class="desk-step" aria-labelledby="desk-results">
+      <h2 class="group-title" id="desk-results"><span class="desk-num" aria-hidden="true">2</span> See what happened</h2>
+      <p>Each tab is one layer of the same search: what Clpr returned, the SQL it sent, where the time went, the bytes between Go and PostgreSQL, and how the query plan changes as the table grows.</p>
+      <Inspector />
     </section>
 
-    <section class="pane psql" data-pane="3" tabindex="-1" aria-labelledby="p3" style="--i: 2">
-      <header class="ptitle"><h2 class="pname" id="p3"><i aria-hidden="true">3</i>psql</h2><span data-pg-sub>recorded run</span></header>
-      <div class="pbody">
-        <noscript><p class="empty">The complete recorded inspector is below. Live searches need JavaScript and an explicit start; reading this evidence downloads no database or WebAssembly.</p></noscript>
-        <Inspector />
+    <section class="desk-step" aria-labelledby="desk-index">
+      <h2 class="group-title" id="desk-index"><span class="desk-num" aria-hidden="true">3</span> Why the index matters</h2>
+      <p>Clpr searches clip titles through a GIN index. The benchmark loads 50,008 clips into PostgreSQL in this tab and times the same search without the index and with it.</p>
+      <div class="bench" role="group" aria-label="The same search with and without the GIN index">
+        <p class="bcap" data-pg-cap>{bench.cap}</p>
+        <div class="brow seq"><p class="blabel"><b>No index</b> <span data-pg-seq-note>{bench.seqNote}</span></p><p class="bnum"><span data-pg-seq>{bench.seq}</span> <small>ms</small></p><div class="bbar" aria-hidden="true"><i style={width(bench.bars[0])}></i></div></div>
+        <div class="brow idx"><p class="blabel"><b>GIN index</b> <span data-pg-idx-note>{bench.idxNote}</span></p><p class="bnum"><span data-pg-idx>{bench.idx}</span> <small>ms</small></p><div class="bbar" aria-hidden="true"><i style={width(bench.bars[1])}></i></div></div>
+        <p class="bnote" data-pg-note>{bench.note}</p>
       </div>
+      <div class="desk-row" data-needs-script>
+        <button class="btn primary" type="button" data-desk-benchmark>Run the benchmark</button>
+        <button class="btn" type="button" data-desk-stop="benchmark" aria-label="Stop the benchmark" hidden>Stop</button>
+      </div>
+      <p class="desk-status" data-bench-status role="status" tabindex="-1"></p>
+      <details class="desk-more" data-needs-script>
+        <summary>Query plan and startup log</summary>
+        <pre class="psql-out" tabindex="0" role="region" aria-label="The benchmark search in psql"></pre>
+        <h3>Startup</h3>
+        <ol class="boot-log" data-boot-log></ol>
+        <dl class="db-stats" data-db-stats></dl>
+      </details>
     </section>
 
-    <section class="pane log" data-pane="4" tabindex="-1" aria-labelledby="p4" style="--i: 3">
-      <header class="ptitle"><h2 class="pname" id="p4"><i aria-hidden="true">4</i>log</h2><span>needs JavaScript</span></header>
-      <div class="pbody">
-        <p class="empty">Startup events and measured times appear here when JavaScript is enabled.</p>
-      </div>
-    </section>
-
-    <section class="pane process" data-pane="5" tabindex="-1" aria-labelledby="p5" style="--i: 4">
-      <header class="ptitle"><h2 class="pname" id="p5"><i aria-hidden="true">5</i>process</h2><span>needs JavaScript</span></header>
-      <div class="pbody">
-        <p class="empty">Live ink and PostgreSQL statistics appear here when JavaScript is enabled.</p>
-      </div>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <p>Alt+1 to Alt+5 move focus between panes.</p>
-    <nav aria-label="Elsewhere">
-      <a href="/" data-bleed="y">Home</a>
-      <a href="/motion/" data-bleed="o">Motion set</a>
-    </nav>
-  </footer>
-  <Fragment slot="head"><script>import '../../desk/desk.ts'</script></Fragment>
-</Page>
+    <details class="desk-more desk-hood">
+      <summary>Under the hood</summary>
+      <dl>
+        <dt>Clpr build</dt>
+        <dd data-clpr-meta><a href={`https://github.com/subculture-collective/clpr/tree/${manifest.commit}`}>Clpr {manifest.commit.slice(0, 7)}</a>, source of {manifest.date.slice(0, 10)}, {(manifest.wasm.gzipBytes / 1e6).toFixed(2)} MB gzip, {manifest.goVersion}.</dd>
+        <dd data-clpr-provenance>{manifest.builtInClprCI && manifest.ciRun ? <a href={manifest.ciRun}>Built in Clpr CI</a> : 'Built outside Clpr CI'} from its search handler and all {manifest.migrationCount} of its migrations. Searches stay in this tab and never reach clpr.tv.</dd>
+        <dt>Recorded run</dt>
+        <dd>{meta.ciRun ? <a href={meta.ciRun}>Recorded in CI</a> : 'Recorded locally'} on {meta.recordedAt.slice(0, 10)} in {meta.browser} with PostgreSQL {meta.postgres}, from <a href={`https://github.com/PatrickFanella/patrickfanella-site/tree/${meta.siteCommit}`}>site {meta.siteCommit.slice(0, 7)}</a>. Plans were sampled at {tableSizes.length} table sizes.</dd>
+        <dt>Cost</dt>
+        <dd>{(meta.downloadBytes / 1e6).toFixed(2)} MB of downloads, {(meta.wasmGzipBytes / 1e6).toFixed(2)} MB of it the Clpr WebAssembly. Startup took {(meta.startupMs / 1000).toFixed(1)} s. Chrome's processes peaked at {mib(meta.memory.peakBytes)} MiB against a budget of {mib(meta.budget.maxPeakRssBytes)} MiB, sampled every {meta.memory.sampleIntervalMs} ms ({meta.memory.samples} samples, {meta.platform}). Your device can differ.</dd>
+        <dt>Fingerprint</dt>
+        <dd><pre tabindex="0">{`Source: ${meta.sourceFingerprint}\nWorker SHA-256: ${meta.workerSha256}`}</pre></dd>
+      </dl>
+    </details>
+  </div>
+  <!-- The controls are in the HTML from the start, so showing them moves nothing; without script they would do nothing. -->
+  <noscript slot="head"><style is:inline>[data-needs-script], .bnote { display: none !important; }</style></noscript>
+  <script>import '../../desk/desk.ts'</script>
+</ContentPage>

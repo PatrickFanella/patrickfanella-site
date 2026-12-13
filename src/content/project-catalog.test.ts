@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { assembleCatalog, assetPaths, socialCardPath, type SourceProject } from './project-catalog.mjs'
-import { catalog, projectsReply } from './projects.mjs'
+import { catalog } from './projects.mjs'
 import { GET } from '../pages/sitemap.xml'
 const { all: allProjects, featured: featuredProjects, highlighted: highlightedProjects, reviewedOn, selected: selectedProjects, studied: studiedProjects, studiesReviewedOn, supporting: supportingProjects } = catalog
 
@@ -161,7 +161,6 @@ test('the content files agree and give four studied projects, sixteen others and
   expect(featuredProjects.every(item => item.evidence?.reviewedOn === 'November 16, 2026')).toBe(true)
   expect(reviewedOn).toBe('November 16, 2026')
   expect(studiesReviewedOn).toBe('November 16, 2026')
-  expect(projectsReply).toBe('Clpr: Twitch clip search and moderation. Clustr: Reddit community map in 2D and 3D. HasanAra: searchable broadcast archive. Undertow: browser music-video editor (live beta).')
   expect(featuredProjects.every(item => item.media.length === 2 && item.media.every(media => media.width > 0 && media.height > 0))).toBe(true)
 })
 

@@ -30,7 +30,7 @@
  * @property {string} [thumbnailUrl]
  * @property {string} [thumbnailAlt]
  * @property {string} [brandBackground]
- * @property {string} [tagline] A few words for the Desk shell's `projects` reply; featured projects need one.
+ * @property {string} [tagline] A few words saying what the product is; featured projects need one.
  * @property {{ slug: string, label: string, relationship: string }[]} [relatedProjects]
  */
 /** @typedef {{ id: string, heading: string, paragraphs: string[], tradeoff: string | null, sources: { label: string, url: string }[] }} StudySection */

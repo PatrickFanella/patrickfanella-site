@@ -1,14 +1,14 @@
-# Live search inspector
+# Search inspector
 
-The desk’s Clpr live mode enhances five HTML sections into Response, SQL, Timing, Wire and Plan tabs.
+Step 2 of the desk turns five HTML sections into Response, SQL, Timing, Wire and Plan tabs.
 Without scripts, every section contains captured evidence from the committed recording. With
-scripts, tabs initially show the same recording. A live response replaces it; stopping, retrying
-or failing startup restores the recorded inspector. The SQL benchmark uses its separate, older
-recorded display while starting. Changing tabs keeps the selected tab across searches.
+scripts, the tabs show the same recording until a search answers. A search's response replaces it;
+stopping, starting the benchmark or failing startup restores the recorded inspector. The selected
+tab stays selected across searches.
 Arrow keys, Home and End move through the tabs; Tab reaches the selected panel and its content.
 
 Response shows the returned clip titles, HTTP status, the handler’s header map and the complete
-JSON body. These are in-process HTTP responses from the pinned Go handler, not requests to clpr.tv.
+JSON body, folded. These are in-process HTTP responses from the pinned Go handler, not requests to clpr.tv.
 SQL shows clauses extracted from each captured statement before its full, unchanged SQL and
 ordered parameters. It includes prepares as well as executions. Prepared statement names persist
 across requests, while each request gets a fresh capture. Text parameters are UTF-8; binary values
@@ -71,7 +71,7 @@ browser clock rounding. There is no new animation.
 Capture lives in the opt-in worker and does not download PostgreSQL or Clpr on page load.
 The recorded chart covers all five sizes. Live searches start a fresh series. See
 [the recording procedure and budget gate](clpr-recording.md) for the CI artifact, source hashes,
-memory method and live-mode limits. The older recorded benchmark belongs to the SQL-only mode.
+memory method and the limits that turn searching off. The benchmark in step 3 has its own recorded times.
 
 Checks: npm run test:unit; npm run build; npx playwright test e2e/clpr.spec.ts e2e/inspector.spec.ts e2e/plans-wire.spec.ts.
 The unit tests beside `wire.ts`, `capture.ts` and `plans.ts` need no page. They cover frame
@@ -85,5 +85,5 @@ dark viewport, stop/retry and artifact failure. The live plan test measures all 
 checks sequential/GIN choices and costs, shrinks back to eight, changes the search, and checks
 accessibility and narrow layout.
 
-Visuals use the existing Martian Mono and Big Shoulders Display fonts, desk text/accent/line
-colors and square controls. No new shadow, radius or motion tokens are introduced.
+Visuals use the site's Martian Mono and Big Shoulders Display fonts, its text, line, orange and
+cobalt tokens, and square controls. No new shadow, radius or motion tokens are introduced.

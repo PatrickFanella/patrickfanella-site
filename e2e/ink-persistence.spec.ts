@@ -82,14 +82,14 @@ async function resizeTo(page: Page, width: number, height: number) {
   }, { w: width, h: height, dpr: DPR })
 }
 
-// The landing page, a content page and the Desk. On /motion/ the ink pours from a word further down.
-for (const [path, start] of [['/', null], ['/motion/', '#demo-pour'], ['/desk/', null]] as const) {
+// The landing page and the motion set, the two pages that pour ink. On /motion/ it pours from a word further down.
+for (const [path, start] of [['/', null], ['/motion/', '#demo-pour']] as const) {
   test(`${path} keeps its ink through a tap, a touch scroll and toolbar height changes`, async ({ page }) => {
     await page.addInitScript(install)
     await page.goto(`${path}?ink=webgl2`)
     if (start) await page.locator(start).evaluate((el) => el.scrollIntoView({ block: 'start' }))
     // Only a start gate: enough ink for the ratios below to mean something. Once poured, the band
-    // holds 0.07 to 0.23 here, and /desk/ and /motion/ dip under 0.1 as the ink drifts.
+    // holds 0.07 to 0.23 here, and /motion/ dips under 0.1 as the ink drifts.
     await expect.poll(() => inked(page), { timeout: 120_000 }).toBeGreaterThan(0.05)
 
     // A reset leaves a tenth of the ink or less (measured on main: 0.32 to 0.01 on /, 0.13 to 0.015 on /desk/).

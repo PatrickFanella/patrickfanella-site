@@ -27,17 +27,10 @@ export type PgEvent = (
   | { ev: 'bench'; kind: 'seq'; run: Run }
   | { ev: 'index'; ms: number }
   | { ev: 'bench'; kind: 'idx'; run: Run; rows: Row[]; total: number }
-  | { ev: 'result'; id: number; query: string; run: Run; rows: Row[]; total: number }
   | { ev: 'error'; id?: number; message: string }
   | { ev: 'worker' }
   | { ev: 'schema'; ms: number }
   | { ev: 'stats'; bytes: number; queries: number }
 ) & { at?: number }
 
-export type PgRequest = { ev: 'search'; id: number; words: string } | { ev: 'stats' }
-
-/** Prefix terms, joined with AND as in Clpr; punctuation never becomes tsquery syntax. */
-export function searchTerms(words: string): string {
-  const terms = words.slice(0, 200).match(/[\p{L}\p{N}]+/gu) ?? []
-  return terms.map((word) => `'${word}':*`).join(' & ')
-}
+export type PgRequest = { ev: 'stats' }
