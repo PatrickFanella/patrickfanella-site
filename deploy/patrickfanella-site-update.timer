@@ -2,8 +2,9 @@
 Description=Check the verified portfolio build every minute
 
 [Timer]
-OnBootSec=1min
-OnUnitActiveSec=1min
+# A calendar schedule does not depend on the service having run since boot. With OnBootSec and
+# OnUnitActiveSec, the timer on Almaz never fired again after the 2026-12-09 reboot.
+OnCalendar=minutely
 Persistent=true
 
 [Install]
