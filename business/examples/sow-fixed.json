@@ -1,0 +1,42 @@
+{
+  "type": "sow",
+  "number": "SOW-2027-01",
+  "date": "2027-01-04",
+  "agreement": "2027-01-04",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "email": "jordan@example.com",
+    "signer": { "name": "Jordan Rivera", "title": "Head of Engineering", "email": "jordan@example.com" }
+  },
+  "project": "Order search and inventory sync",
+  "background": [
+    "Order search in Client’s admin tool is slow for customers with many orders, and stock levels from Client’s two warehouse partners drift from the store’s until corrected by hand."
+  ],
+  "deliverables": [
+    { "name": "Order search", "detail": "A rewritten search query, the indexes it needs, and a migration that does not lock the orders table.", "acceptance": "Search for a customer with 2,000 orders answers in under 300 ms at the 95th percentile on Client’s staging database." },
+    { "name": "Inventory sync service", "detail": "Pulls stock changes from both warehouse partners every five minutes, with retries, a dead-letter queue and a daily reconciliation report.", "acceptance": "Runs for 5 days on staging with no stock level differing from the partners’ for more than 10 minutes." },
+    { "name": "Handover", "detail": "Tests, a deploy through Client’s CI, a written rollback, a runbook and a one-hour session.", "acceptance": "Client’s team has deployed and rolled back both changes on staging using the runbook." }
+  ],
+  "excluded": [
+    "Changes to the storefront or the warehouse partners’ systems.",
+    "Support after the 30-day correction period, which can be added as an hourly SOW."
+  ],
+  "assumptions": [
+    "Client provides staging access, a recent anonymised copy of production data, and sandbox credentials for both partners by January 11.",
+    "Client’s team reviews and merges pull requests within 2 business days."
+  ],
+  "start": "2027-01-11",
+  "milestones": [
+    { "name": "Order search fix in production", "date": "2027-01-18" },
+    { "name": "Sync service on staging", "date": "2027-01-29" },
+    { "name": "Sync in production, runbook and handover", "date": "2027-02-05" }
+  ],
+  "fees": {
+    "kind": "fixed",
+    "price": 9600,
+    "schedule": [
+      { "label": "On signing this SOW", "percent": 50 },
+      { "label": "On acceptance of all three deliverables", "percent": 50 }
+    ]
+  }
+}

@@ -20,6 +20,7 @@ npm run build      # astro check, typecheck, then build to dist/
 npm run preview
 npm run test:unit  # run the tests that need no browser and no build
 npm run test:e2e   # build, serve dist/ and run the browser tests in headless Chromium
+npm run doc -- business/examples/invoice.json  # print a branded business document to PDF
 ```
 
 `npm run test:unit` runs Vitest over `src/**/*.test.ts`. A test belongs there, beside the module it covers, when it calls TypeScript directly and needs neither a page nor `dist/`: the gate that turns the desk's search off, the desk's modes, the benchmark's arithmetic, the Inspector's markup escaping, the wire decoder, statement capture and plan rollback today, and data assembly as it gains direct tests. A test that opens a page or reads the built site belongs in `e2e/`. CI runs the unit tests first, before it records or builds anything.
@@ -59,6 +60,7 @@ The pages are built with Astro as static HTML. There is no client router and no 
 - `src/styles/site.css`: tokens (colour, type, four durations, two curves), layout, rise, view transitions and reduced motion.
 - `src/styles/desk.css`: the desk's steps, form, tabs, timing bars and folded details, in the site's own tokens. Orange marks the search without the index and cobalt the search with it.
 - `docs/`: the plan, the original design doc and the prototypes the roadmap builds from.
+- `business/`: proposal, services agreement, statement of work, invoice and NDA templates in the site's branding, printed to PDF from JSON files. They are not part of the site. See [business/README.md](business/README.md).
 
 ## Motion set
 

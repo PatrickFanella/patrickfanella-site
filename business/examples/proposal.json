@@ -1,0 +1,44 @@
+{
+  "type": "proposal",
+  "date": "2026-12-14",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "attention": "Jordan Rivera, Head of Engineering",
+    "email": "jordan@example.com"
+  },
+  "project": "Order search and inventory sync",
+  "summary": [
+    "Order search in your admin tool takes several seconds once a customer has a few hundred orders, and your support team searches it all day.",
+    "Stock levels from your two warehouse partners drift from what the store shows. Someone corrects them by hand each morning, and items still sell after they run out."
+  ],
+  "approach": [
+    { "title": "Measure", "detail": "Record the slow searches and the sync failures on a copy of production data, so we agree on the numbers before anything changes." },
+    { "title": "Fix search", "detail": "Rewrite the order search query and add the PostgreSQL indexes it needs, with a migration that runs without locking the orders table." },
+    { "title": "Rebuild the sync", "detail": "Replace the nightly import with a service that pulls stock changes every five minutes, retries failures and never applies the same update twice." },
+    { "title": "Hand over", "detail": "Write the runbook, add alerts for a stalled sync, and walk your team through both changes." }
+  ],
+  "deliverables": [
+    "Order search that answers in under 300 ms for a customer with 2,000 orders.",
+    "An inventory sync service for both warehouse partners, with retries, a dead-letter queue and a daily reconciliation report.",
+    "Tests for both, a deploy through your existing CI, and a written rollback.",
+    "A runbook and a one-hour handover session."
+  ],
+  "timeline": [
+    { "when": "Week 1", "what": "Measurement and the search fix." },
+    { "when": "Weeks 2–3", "what": "The sync service, tested against both partners’ sandboxes." },
+    { "when": "Week 4", "what": "Production rollout, alerts, runbook and handover." }
+  ],
+  "options": [
+    { "name": "Fixed price", "detail": "Everything above, with 30 days of corrections after you accept it.", "price": 9600 },
+    { "name": "Hourly", "detail": "The same plan, billed for the hours worked, if you expect the scope to change.", "rate": 125, "hours": [70, 85] }
+  ],
+  "excluded": [
+    "Changes to the storefront or the warehouse partners’ systems.",
+    "Hosting costs and partner API fees."
+  ],
+  "nextSteps": [
+    "Reply to say which option you want.",
+    "I send a services agreement and a statement of work to sign.",
+    "Work starts the Monday after signing; for the fixed price, after the first instalment."
+  ]
+}

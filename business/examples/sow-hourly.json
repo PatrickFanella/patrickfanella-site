@@ -1,0 +1,28 @@
+{
+  "type": "sow",
+  "number": "SOW-2027-02",
+  "date": "2027-02-08",
+  "agreement": "2027-01-04",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "email": "jordan@example.com",
+    "signer": { "name": "Jordan Rivera", "title": "Head of Engineering", "email": "jordan@example.com" }
+  },
+  "project": "Backend support, February to April 2027",
+  "background": [
+    "Client wants ongoing help with its order and inventory services after the handover in SOW-2027-01."
+  ],
+  "deliverables": [
+    { "name": "Backend support", "detail": "Fixes, reviews and small features in the order and inventory services, as Client’s team assigns them in its issue tracker.", "acceptance": "Each change is merged by Client’s team." }
+  ],
+  "assumptions": [
+    "Client’s team assigns and prioritises the work each week.",
+    "Unused hours do not carry over to the next week."
+  ],
+  "start": "2027-02-15",
+  "milestones": [
+    { "name": "End of this SOW, unless both parties extend it in writing", "date": "2027-04-30" }
+  ],
+  "fees": { "kind": "hourly", "rate": 125, "estimate": [100, 120], "limit": "10 hours in any week" },
+  "otherTerms": ["Consultant will not use AI tools on Client’s payment code."]
+}

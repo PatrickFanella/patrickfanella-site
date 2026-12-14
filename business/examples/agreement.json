@@ -1,0 +1,12 @@
+{
+  "type": "agreement",
+  "effective": "2027-01-04",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "entity": "an Illinois limited liability company",
+    "address": ["200 W Example Ave, Suite 400", "Chicago, IL 60606"],
+    "email": "legal@example.com",
+    "signer": { "name": "Jordan Rivera", "title": "Head of Engineering", "email": "jordan@example.com" }
+  },
+  "portfolio": true
+}

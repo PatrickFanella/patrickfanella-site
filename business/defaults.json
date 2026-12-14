@@ -1,0 +1,26 @@
+{
+  "sender": {
+    "tagline": "Backend, full-stack and AI integration consulting",
+    "entity": "an individual based in Chicago, Illinois"
+  },
+  "terms": {
+    "paymentTermsDays": 15,
+    "lateFeePercentPerMonth": 1.5,
+    "standardHourlyRate": 125,
+    "billingCycle": "every two weeks",
+    "reviewDays": 5,
+    "acceptanceDays": 5,
+    "warrantyDays": 30,
+    "suspendAfterDays": 15,
+    "terminationNoticeDays": 14,
+    "cureDays": 10,
+    "confidentialityYears": 3,
+    "ndaDisclosureYears": 1,
+    "governingLaw": "Illinois",
+    "venue": "the state and federal courts in Cook County, Illinois",
+    "paymentInstructions": [
+      "Bank transfer (ACH) or check.",
+      "If you do not have my bank details yet, ask by email and I will send them."
+    ]
+  }
+}

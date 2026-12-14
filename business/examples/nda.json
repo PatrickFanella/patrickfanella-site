@@ -1,0 +1,12 @@
+{
+  "type": "nda",
+  "effective": "2026-12-14",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "entity": "an Illinois limited liability company",
+    "address": ["200 W Example Ave, Suite 400", "Chicago, IL 60606"],
+    "email": "legal@example.com",
+    "signer": { "name": "Jordan Rivera", "title": "Head of Engineering", "email": "jordan@example.com" }
+  },
+  "purpose": "discuss whether Consultant will provide software development or consulting services to Client"
+}
