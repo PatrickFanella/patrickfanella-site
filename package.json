@@ -13,7 +13,8 @@
     "preview": "astro preview",
     "test:unit": "vitest run",
     "test:e2e": "npm run build && playwright test",
-    "render:resume": "node scripts/render-resume.mjs"
+    "render:resume": "node scripts/render-resume.mjs",
+    "doc": "node business/render.mjs"
   },
   "dependencies": {
     "@electric-sql/pglite": "0.5.16",

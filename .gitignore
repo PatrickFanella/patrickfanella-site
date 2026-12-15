@@ -6,3 +6,7 @@ test-results/
 playwright-report/
 .astro/
 __pycache__/
+# Business documents: real client data and printed PDFs stay out of this public repository.
+business/**/*.pdf
+business/clients/
+business/private.json

@@ -1,0 +1,20 @@
+{
+  "type": "invoice",
+  "number": "2027-004",
+  "issued": "2027-03-01",
+  "agreement": "2027-01-04",
+  "client": {
+    "name": "Example Outfitters, LLC",
+    "attention": "Accounts payable",
+    "address": ["200 W Example Ave, Suite 400", "Chicago, IL 60606"],
+    "email": "ap@example.com"
+  },
+  "reference": "SOW-2027-02, backend support",
+  "purchaseOrder": "PO-4471",
+  "period": { "from": "2027-02-15", "to": "2027-02-28" },
+  "items": [
+    { "description": "Inventory sync: retry partner timeouts with backoff", "detail": "Issue #212, merged February 17", "quantity": 6.5, "rate": 125 },
+    { "description": "Order export for the finance team", "detail": "Issue #219, merged February 24", "quantity": 9, "rate": 125 },
+    { "description": "Code review and on-call questions", "quantity": 3.25, "rate": 125 }
+  ]
+}
