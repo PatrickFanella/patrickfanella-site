@@ -28,14 +28,20 @@ async function api(action, input = {}) {
     })
     if (response.status === 401) signedOut()
     if (!response.ok) throw new Error((await response.json()).error)
-    return response.headers.get('Content-Type')?.includes('application/json') ? response.json() : response.blob()
+    return response.headers.get('Content-Type')?.includes('application/json')
+      ? response.json()
+      : response.blob()
   } catch (error) {
     showError(error.message)
     throw error
   }
 }
 
-let proposal
+let pending
+function navigate(section, data) {
+  pending = data
+  location.hash = section
+}
 async function openSection() {
   if (nav.hidden) return
   const current = [...nav.children].find((a) => a.hash === location.hash) || nav.firstElementChild
@@ -45,16 +51,12 @@ async function openSection() {
   document.title = current.textContent + ' · Private office'
   const root = document.createElement('section')
   view.replaceChildren(root)
-  const lead = proposal
-  proposal = undefined
+  const lead = pending
+  pending = undefined
   try {
     if (section === 'projects') await renderProjects(root, api)
-    else if (section === 'inquiries')
-      await renderContact(root, api, (person) => {
-        proposal = person
-        location.hash = 'documents'
-      })
-    else await renderDocuments(root, api, section, lead)
+    else if (section === 'inquiries') await renderContact(root, api, navigate)
+    else await renderDocuments(root, api, section, lead, navigate)
   } catch (error) {
     showError(error.message)
   }

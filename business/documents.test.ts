@@ -68,6 +68,23 @@ describe('documents', () => {
     expect(page).toContain('Paid in full')
     expect(page).not.toContain('How to pay')
   })
+  it('keeps agreement references and late fees as separate invoice choices', () => {
+    const base = { ...examples['invoice.json'], agreement: '2027-01-04' }
+    const agreementOnly = renderHtml(base, ctx)
+    expect(agreementOnly).toContain('services agreement dated January 4, 2027')
+    expect(agreementOnly).not.toContain('accrues')
+
+    const terms = renderHtml({ ...base, paymentTermsDays: 30 }, ctx)
+    expect(terms).toContain('Due</dt><dd>March 31, 2027')
+    expect(terms).toContain('Terms</dt><dd>Net 30')
+
+    const late = renderHtml({ ...base, applyLateFee: true, lateFeePercentPerMonth: 2 }, ctx)
+    expect(late).toContain('accrues 2% a month')
+  })
+  it('requires a valid rate only when late fees are explicitly selected', () => {
+    expect(() => renderHtml({ ...examples['invoice.json'], paymentTermsDays: 1.5 }, ctx)).toThrow('whole number')
+    expect(() => renderHtml({ ...examples['invoice.json'], applyLateFee: true, lateFeePercentPerMonth: 0 }, ctx)).toThrow('greater than zero')
+  })
   it('points every cross-reference in the agreement at a heading with that number', () => {
     const page = renderHtml(examples['agreement.json'], ctx)
     const refs = [...page.matchAll(/section (\d+)/g)].map(m => m[1])

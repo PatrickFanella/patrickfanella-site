@@ -77,6 +77,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
       body: Buffer.from(await response.arrayBuffer()),
     })
   })
+  page.setDefaultTimeout(6000)
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto(origin + '/admin/')
   assert.equal(
@@ -100,6 +101,66 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   await page.getByLabel('Authenticator code').fill(code())
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('<script>Example</script>').waitFor()
+  await page.getByText('Save as client').click()
+  const field = (name) => page.locator('#view [name="' + name + '"]')
+  await field('profile.project').waitFor()
+  assert.equal(await field('email').inputValue(), 'client@example.test')
+  for (const [key, value] of Object.entries({
+    billingEmail: 'billing@example.test',
+    billingContact: 'Accounts',
+    signerName: 'Example Person',
+    signerTitle: 'Principal',
+    entity: 'a test company',
+    agreement: '2026-04-03',
+    project: 'Research',
+    fixedFee: '3200',
+    purchaseOrder: 'PO-123',
+    paymentTermsDays: '30',
+  }))
+    await field('profile.' + key).fill(value)
+  await field('notes').fill('Internal details')
+  await page.getByText('Save client').click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  assert.equal(await field('profile.fixedFee').inputValue(), '3200')
+  await field('profile.project').fill('Research project')
+  await page.getByText('Save client').click()
+  await page.getByText('Research project', { exact: true }).waitFor()
+  await page.getByLabel('Find a client').fill('billing@')
+  await page.getByText('New invoice').click()
+  await field('items.amount').waitFor()
+  assert.equal(await field('items.amount').inputValue(), '3200')
+  assert.equal(await field('items.description').inputValue(), 'Research project')
+  assert.equal(await field('client.email').inputValue(), 'billing@example.test')
+  assert.equal(await field('client.attention').inputValue(), 'Accounts')
+  assert.equal(await field('paymentTermsDays').inputValue(), '30')
+  assert.equal(await field('agreement').inputValue(), '2026-04-03')
+  assert.equal(await field('applyLateFee').isChecked(), false)
+  await field('issued').fill('2026-12-15')
+  await page.getByText('Due 2027-01-14 · Net 30').waitFor()
+  const preview = page.frameLocator('iframe')
+  await preview.getByText(/agreement dated/).waitFor()
+  assert.doesNotMatch(await preview.locator('body').innerText(), /Internal details|accrues/)
+  await field('applyLateFee').check()
+  await preview.getByText(/accrues/).waitFor()
+  await field('applyLateFee').uncheck()
+  await page.getByText('Save draft').click()
+  await page.getByText('Download PDF').waitFor()
+  assert.equal(await field('number').inputValue(), '2026-001')
+  await page.getByText('All documents').click()
+  await page.getByText('New invoice').click()
+  await page.getByLabel('Saved client').selectOption({ label: 'Test client' })
+  assert.equal(await field('items.amount').inputValue(), '3200')
+  assert.equal(await field('agreement').inputValue(), '2026-04-03')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByLabel('Saved client').selectOption({ label: 'Custom client' })
+  assert.equal(await field('items.amount').inputValue(), '')
+  assert.equal(await field('client.email').inputValue(), '')
+  await page.getByText('All documents').click()
+  await page.getByText('New services agreement').click()
+  await page.getByLabel('Saved client').selectOption({ label: 'Test client' })
+  assert.equal(await field('client.signer.title').inputValue(), 'Principal')
+  assert.equal(await field('client.email').inputValue(), 'client@example.test')
+  await page.getByRole('link', { name: 'Inquiries' }).click()
   await page.getByText('Start a proposal').click()
   await page.locator('input[name="client.email"]').waitFor()
   assert.equal(

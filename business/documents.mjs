@@ -45,7 +45,12 @@ export async function loadContext() {
 export function renderHtml(data, ctx) {
   const template = templates[/** @type {keyof templates} */ (data?.type)]
   if (!template) throw new Error(`type must be one of ${Object.keys(templates).join(', ')}; got ${data?.type}`)
-  return template(data, { ...ctx, sender: { ...ctx.sender, ...data.from }, terms: { ...ctx.terms, ...data.terms } })
+  const terms = { ...ctx.terms, ...data.terms }
+  if (data.paymentTermsDays != null) {
+    if (!Number.isInteger(data.paymentTermsDays) || data.paymentTermsDays < 0) throw new Error('Payment terms must be a whole number of days.')
+    terms.paymentTermsDays = data.paymentTermsDays
+  }
+  return template(data, { ...ctx, sender: { ...ctx.sender, ...data.from }, terms })
 }
 
 /**
