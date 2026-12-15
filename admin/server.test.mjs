@@ -15,7 +15,7 @@ async function fixture(t) {
   const secret = new Secret({ size: 20 })
   const db = new DatabaseSync(':memory:')
   const origin = 'https://office.test'
-  const server = office(db, await credentials(password, secret.base32), origin)
+  const server = office(db, await credentials(password, secret.base32), origin, randomBytes(32))
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => {
@@ -29,7 +29,7 @@ async function fixture(t) {
       headers: { origin: from, 'content-type': 'application/json', cookie },
       body: JSON.stringify({ action, input }),
     })
-  return { send, origin, base, password, code: () => new TOTP({ secret }).generate() }
+  return { db, send, origin, base, password, code: () => new TOTP({ secret }).generate() }
 }
 
 test('private actions require both factors, same origin and a revocable session', async (t) => {
@@ -53,7 +53,7 @@ test('private actions require both factors, same origin and a revocable session'
 })
 
 test('phone browser signs in, opens a proposal from a submitted inquiry and signs out', async (t) => {
-  const { origin, base, password, code } = await fixture(t)
+  const { origin, base, password, code, db } = await fixture(t)
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } })
@@ -101,6 +101,27 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   await page.getByLabel('Authenticator code').fill(code())
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('<script>Example</script>').waitFor()
+  await page.getByRole('link', { name: 'Payments' }).click()
+  const paymentsForm = page.locator('.payments-form')
+  await paymentsForm.waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  for (const [name, value] of Object.entries({
+    holder: 'Test Consultant',
+    bank: 'Example Bank',
+    routing: '021000021',
+    account: '00123456789',
+    link: 'https://example.test/pay',
+  }))
+    await paymentsForm.locator('[name="' + name + '"]').fill(value)
+  await paymentsForm.getByRole('button', { name: 'Save payment settings' }).click()
+  const dialog = page.locator('dialog')
+  db.exec('DELETE FROM login')
+  await dialog.getByLabel('Password').fill(password)
+  await dialog.getByLabel('Authenticator code').fill(code())
+  await dialog.getByText('Confirm', { exact: true }).click()
+  await paymentsForm.locator('[data-reveal]:enabled').waitFor()
+  assert.equal(await paymentsForm.locator('[name=account]').inputValue(), '')
+  await page.getByRole('link', { name: 'Inquiries' }).click()
   await page.getByText('Save as client').click()
   const field = (name) => page.locator('#view [name="' + name + '"]')
   await field('profile.project').waitFor()
@@ -139,6 +160,14 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   await page.getByText('Due 2027-01-14 · Net 30').waitFor()
   const preview = page.frameLocator('iframe')
   await preview.getByText(/agreement dated/).waitFor()
+  assert.equal(await field('payment.includeBank').isChecked(), false)
+  await field('payment.includeBank').check()
+  await preview.getByText(/Account number/).waitFor()
+  assert.ok(!(await preview.locator('body').innerText()).includes('00123456789'))
+  await field('payment.ach').uncheck()
+  assert.equal(await field('payment.includeBank').isChecked(), false)
+  await field('payment.online').check()
+  await preview.getByText('Pay online').waitFor()
   assert.doesNotMatch(await preview.locator('body').innerText(), /Internal details|accrues/)
   await field('applyLateFee').check()
   await preview.getByText(/accrues/).waitFor()
@@ -198,4 +227,67 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   assert.deepEqual(errors, [])
   await page.getByText('Sign out').click()
   await page.getByLabel('Password').waitFor()
+})
+
+test('payment changes and PDF disclosure require a fresh second factor beyond the session', async (t) => {
+  const { db, send, password, code } = await fixture(t)
+  const auth = { password, code: code() }
+  const response = await send('login', auth)
+  const cookie = response.headers.get('set-cookie').split(';')[0]
+  for (const action of ['payments.get', 'payments.reveal', 'payments.save'])
+    assert.equal((await send(action)).status, 401)
+  assert.equal((await send('payments.reveal', auth, cookie)).status, 403)
+  const settings = {
+    bank: 'Example Bank',
+    holder: 'Example Consultant',
+    routing: '021000021',
+    account: '00123456789',
+    defaults: { ach: true, check: true, notice: true, online: false, includeBank: false },
+    link: 'https://example.test/pay',
+    instructions: 'Thank you for your business.',
+  }
+  const request = (action, input = {}) => send(action, input, cookie)
+  // Reset only the fixture's consumed time step to simulate waiting for the next code.
+  async function verify(action, input = {}) {
+    db.exec('DELETE FROM login')
+    return request(action, { ...input, password, code: code() })
+  }
+  assert.equal((await request('payments.save', { version: 0, settings })).status, 403)
+  const saved = await (await verify('payments.save', { version: 0, settings })).json()
+  assert.equal(saved.version, 1)
+  assert.ok(!JSON.stringify(saved).includes(settings.account))
+  assert.equal((await (await verify('payments.reveal')).json()).settings.account, settings.account)
+  const invoice = {
+    type: 'invoice',
+    data: {
+      issued: '2026-12-16',
+      client: { name: 'Example' },
+      items: [{ description: 'Testing', amount: 100 }],
+      payment: {
+        version: 1,
+        ach: true,
+        includeBank: true,
+        online: true,
+        notice: true,
+        account: settings.account,
+      },
+    },
+  }
+  const { document } = await (await request('docs.save', invoice)).json()
+  const { id } = document
+  assert.equal(document.data.payment.account, undefined)
+  const raw = db.prepare('SELECT data FROM office_documents WHERE id=?').get(id).data
+  for (const v of [settings.account, settings.routing, settings.bank, settings.instructions, settings.link])
+    assert.ok(!raw.includes(v))
+  const preview = await (await request('docs.preview', invoice)).json()
+  assert.ok(preview.html.includes('6789') && preview.html.includes(settings.link))
+  assert.ok(!preview.html.includes(settings.account) && !preview.html.includes(settings.routing))
+  assert.equal((await request('docs.pdf', { id })).status, 403)
+  const pdf = await verify('docs.pdf', { id })
+  assert.equal(pdf.headers.get('content-type'), 'application/pdf')
+  assert.match(pdf.headers.get('cache-control'), /no-store/)
+  assert.ok((await pdf.arrayBuffer()).byteLength > 1000)
+  const duplicate = await (await request('docs.duplicate', { id })).json()
+  assert.equal(duplicate.document.data.payment.includeBank, false)
+  assert.equal((await request('docs.pdf', { id: duplicate.document.id })).status, 200)
 })

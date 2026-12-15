@@ -33,7 +33,7 @@ Every document has `type` and a `client` with `name` and `email`. Agreements and
 
 | Type | Required | Optional |
 |---|---|---|
-| `invoice` | `number`, `issued`, `items` | `due` (otherwise `issued` plus the payment terms), `period` (`from`, `to`), `reference`, `purchaseOrder`, `agreement` (the agreement's date; adds the late-interest sentence), `payments` (`date`, `amount`, `method`), `paymentInstructions`, `notes` |
+| `invoice` | `number`, `issued`, `items` | `due` (otherwise `issued` plus the payment terms), `period` (`from`, `to`), `reference`, `purchaseOrder`, `agreement` (the agreement's date), `payments` (`date`, `amount`, `method`), `paymentInstructions`, `notes` |
 | `proposal` | `date`, `project`, `summary`, `options` | `number`, `validUntil` (otherwise 30 days after `date`), `approach` (`title`, `detail`), `deliverables`, `timeline` (`when`, `what`), `excluded`, `nextSteps` |
 | `agreement` | `effective` | `portfolio`: `true` lets you name the client in a portfolio or résumé; `false` forbids it without the client's written permission |
 | `sow` | `number`, `date`, `agreement` (the agreement's date), `project`, `deliverables` (`name`, `detail`, `acceptance`), `fees` | `background`, `excluded`, `assumptions`, `start`, `milestones` (`name`, `date`), `contacts.client`, `otherTerms` |
@@ -50,7 +50,7 @@ Every document has `type` and a `client` with `name` and `email`. Agreements and
 `defaults.json` sets the terms every document uses: invoices due in 15 days, 1.5% a month interest on late payments, $125 an hour for approved extra work, hourly billing every two weeks, 5 business days for reviews and acceptance, 30 days of free corrections, 14 days' notice to end the work, confidentiality for 3 years, Illinois law and Cook County courts. Change a term:
 
 - for every document, in `defaults.json`;
-- for your own copy only, in `business/private.json`, which git ignores. Put your bank details here as `{ "terms": { "paymentInstructions": ["…"] } }`, never in `defaults.json`;
+- for your own copy only, in `business/private.json`, which git ignores. Use the private office Payments page for bank details. JSON configuration is unencrypted;
 - for one document, in its `terms`, such as `"terms": { "paymentTermsDays": 30 }`.
 
 Your name, email, phone, website and city come from `src/content/resume.json`, so a change there reaches every document. A document's `from` overrides them, and `private.json` can hold a `sender` block, for example if you trade under a company name later.

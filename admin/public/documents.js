@@ -1,3 +1,5 @@
+import { requestVerification } from './payments.js'
+
 const names = {
   invoice: 'Invoice',
   proposal: 'Proposal',
@@ -252,10 +254,85 @@ function fields(parent, schema, values = {}, prefix = '') {
     )
 }
 
+// Keep the selected version on existing invoices. A changed destination must be reviewed.
+function paymentFields(parent, state, stored, locked, isNew) {
+  const box = append(parent, 'fieldset')
+  const { version, settings, configured } = state
+  let read
+  function draw(current) {
+    box.replaceChildren()
+    append(box, 'legend', 'How to pay')
+    if (!current) {
+      append(box, 'small', 'This invoice uses the standard payment instructions.')
+      if (!locked) button(box, 'Choose payment options', () => change())
+      read = () => undefined
+      return
+    }
+    const previous = current.version !== version
+    const canPrint = current.version > 0 && (previous || settings.account)
+    const canLink = current.version > 0 && (previous || settings.link)
+    if (previous) {
+      append(
+        box,
+        'p',
+        'This invoice uses an earlier version of your payment settings. Check the preview before sharing it.',
+      )
+      if (!locked && configured) button(box, 'Use current settings', () => change())
+    }
+    const options = {}
+    for (const [name, title] of Object.entries({
+      ach: 'Accept ACH transfer',
+      includeBank: 'Print full bank details in the PDF',
+      check: 'Accept checks',
+      online: 'Include online payment link',
+      notice: 'Include fraud prevention notice',
+    })) {
+      const label = append(box, 'label')
+      const input = append(label, 'input')
+      input.type = 'checkbox'
+      input.name = 'payment.' + name
+      input.checked = !!current[name]
+      label.append(' ' + title)
+      options[name] = input
+    }
+    const warning = append(
+      box,
+      'small',
+      'The preview masks both numbers. Downloading the unencrypted PDF requires your password and a new authenticator code.',
+    )
+    if (!locked && (!canPrint || !canLink))
+      append(box, 'small', 'You can add bank details or a payment link in Payments. Save this draft first.')
+    function sync() {
+      if (!options.ach.checked) options.includeBank.checked = false
+      options.includeBank.disabled = locked || !options.ach.checked || !canPrint
+      options.online.disabled = locked || !canLink
+      warning.hidden = !options.includeBank.checked
+      options.ach.setCustomValidity(
+        options.ach.checked || options.check.checked || options.online.checked
+          ? ''
+          : 'Choose a payment method.',
+      )
+    }
+    box.oninput = sync
+    sync()
+    read = () => ({
+      version: current.version,
+      ...Object.fromEntries(Object.entries(options).map(([key, input]) => [key, input.checked])),
+    })
+  }
+  function change() {
+    draw({ ...settings.defaults, version, includeBank: false })
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  draw(stored || (isNew ? { ...settings.defaults, version } : null))
+  return () => read()
+}
+
 export async function renderDocuments(root, api, section, lead, navigate) {
   root.replaceChildren()
   if (section === 'clients') return clients(root, api, lead, navigate)
   const { documents, clients: people } = await api('docs.list')
+  const paymentState = await api('payments.get')
   const { terms } = await api('docs.terms.get')
   const refresh = () => renderDocuments(root, api, 'documents')
   const header = append(root, 'div', '', 'row')
@@ -346,6 +423,9 @@ export async function renderDocuments(root, api, section, lead, navigate) {
       if (controls.paymentTermsDays)
         controls.paymentTermsDays.placeholder = 'Standard · ' + defaults.paymentTermsDays
       if (type !== 'invoice') return
+      const readFields = read
+      const readPayment = paymentFields(body, paymentState, values.payment, locked, !id)
+      read = () => ({ ...readFields(), payment: readPayment() })
       controls.lateFeePercentPerMonth.placeholder = 'Standard · ' + defaults.lateFeePercentPerMonth
       const hint = append(controls.due.parentElement, 'small')
       function update() {
@@ -458,8 +538,16 @@ export async function renderDocuments(root, api, section, lead, navigate) {
     if (id) {
       button(actions, 'Duplicate', async () => edit((await api('docs.duplicate', { id })).document))
       button(actions, 'Download PDF', async () => {
+        const verification = data.payment?.includeBank
+          ? await requestVerification({
+              title: 'Export bank details',
+              message:
+                'This PDF will contain the full routing and account numbers. Confirm with your password and a fresh authenticator code.',
+            })
+          : {}
+        if (!verification) return
         const link = document.createElement('a')
-        link.href = URL.createObjectURL(await api('docs.pdf', { id }))
+        link.href = URL.createObjectURL(await api('docs.pdf', { id, ...verification }))
         link.download = type + '-' + (data.number || id) + '.pdf'
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 60000)
@@ -567,6 +655,12 @@ async function clients(root, api, lead, navigate) {
   if (lead) edit(people.find((p) => p.email?.toLowerCase() === lead.email.toLowerCase()) || lead)
   const right = append(root, 'details', '', 'panel')
   append(right, 'summary', 'Standard terms')
+  append(
+    right,
+    'p',
+    'Use Payments for bank details. These standard terms are stored as plain text and copied into sent documents.',
+    'muted',
+  )
   const read = fields(
     right,
     Object.fromEntries(

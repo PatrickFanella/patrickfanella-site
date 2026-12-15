@@ -1,6 +1,7 @@
 import { renderDocuments } from './documents.js'
 import { renderContact } from './contact.js'
 import { renderProjects } from './projects.js'
+import { renderPayments } from './payments.js'
 
 const login = document.querySelector('#login')
 const logout = document.querySelector('#logout')
@@ -55,6 +56,7 @@ async function openSection() {
   pending = undefined
   try {
     if (section === 'projects') await renderProjects(root, api)
+    else if (section === 'payments') await renderPayments(root, api)
     else if (section === 'inquiries') await renderContact(root, api, navigate)
     else await renderDocuments(root, api, section, lead, navigate)
   } catch (error) {

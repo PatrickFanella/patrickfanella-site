@@ -16,3 +16,7 @@ business/private.json
 office.sqlite*
 admin/credentials.json
 admin/mail.env
+
+# Private payment encryption material
+payment.key
+payment.key.age

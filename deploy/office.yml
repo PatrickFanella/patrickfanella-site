@@ -14,10 +14,17 @@ services:
       ADMIN_DATA: /data
       ADMIN_ORIGIN: https://patrickfanella.co
       ADMIN_REVISION: ${OFFICE_REVISION:?}
+      ADMIN_PAYMENT_KEY_FILE: /run/office-payment.key
       ADMIN_CREDENTIALS: /run/office.json
     env_file: ${OFFICE_DIR:?}/mail.env
     volumes:
       - ${OFFICE_DIR:?}/data:/data
+      - type: bind
+        source: ${OFFICE_DIR:?}/payment.key
+        target: /run/office-payment.key
+        read_only: true
+        bind:
+          create_host_path: false
       - ${OFFICE_DIR:?}/credentials.json:/run/office.json:ro
     networks: [office]
     restart: unless-stopped
