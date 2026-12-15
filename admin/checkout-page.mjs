@@ -1,11 +1,11 @@
 import { html, money } from '../business/lib.mjs'
 
 // A PDF reader or email scanner may follow a GET. Only a deliberate form submission opens Checkout.
-export function checkoutPage(res, invoice, received = false) {
+export function checkoutPage(res, invoice, received = false, { embedded = false, sandbox = false } = {}) {
   res.setHeader('Referrer-Policy', 'same-origin')
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; style-src 'unsafe-inline'",
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' https://checkout.stripe.com; style-src 'unsafe-inline'; script-src 'self' https://js.stripe.com https://*.js.stripe.com; connect-src 'self' https://api.stripe.com https://*.stripe.com https://*.link.com; frame-src https://js.stripe.com https://*.js.stripe.com https://hooks.stripe.com https://checkout.stripe.com https://link.com https://*.link.com; img-src 'self' data: https://*.stripe.com",
   )
   res.writeHead(invoice || received ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' })
   const heading = received
@@ -18,6 +18,12 @@ export function checkoutPage(res, invoice, received = false) {
       html`<!doctype html>
         <html lang="en">
           <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />
+          ${
+            embedded && invoice
+              ? html`<script defer src="https://js.stripe.com/endive/stripe.js"></script>
+                  <script defer src="/admin/embedded.js"></script>`
+              : ''
+          }
           <title>${heading} · Patrick Fanella</title>
           <style>
             body {
@@ -61,6 +67,7 @@ export function checkoutPage(res, invoice, received = false) {
           </style>
           <main>
             <strong>PATRICK FANELLA</strong>
+            ${sandbox ? html`<p><strong>TEST MODE · No real payments</strong></p>` : ''}
             <h1>${heading}</h1>
             ${
               received
@@ -75,6 +82,8 @@ export function checkoutPage(res, invoice, received = false) {
                         bank account or card.
                       </p>
                       <form method="post"><button>Continue to Stripe →</button></form>
+                      <p role="status"></p>
+                      <div id="checkout"></div>
                       <p>If you already paid by another method, contact Patrick before continuing.</p>`
                   : html`<p>
                       This link is invalid, the invoice is paid, or a payment is already processing. Please

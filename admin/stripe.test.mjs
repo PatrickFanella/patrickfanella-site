@@ -6,12 +6,13 @@ import { createStripe } from './stripe.mjs'
 function database() {
   const db = new DatabaseSync(':memory:')
   db.exec(
-    'CREATE TABLE office_documents (id INTEGER PRIMARY KEY,type TEXT,status TEXT,data TEXT,updated_at TEXT)',
+    'CREATE TABLE office_clients (id INTEGER PRIMARY KEY,name TEXT); CREATE TABLE office_documents (id INTEGER PRIMARY KEY,type TEXT,status TEXT,data TEXT,updated_at TEXT,client_id INTEGER)',
   )
-  db.prepare('INSERT INTO office_documents VALUES (1,?,?,?,?)').run(
+  db.prepare('INSERT INTO office_documents VALUES (1,?,?,?,?,NULL)').run(
     'invoice',
     'sent',
     JSON.stringify({
+      type: 'invoice',
       number: '2026-001',
       items: [{ description: 'Work', amount: 1250 }],
       payment: { stripe: true },
@@ -66,6 +67,7 @@ test('creates an unguessable link, a precise checkout, and verified payment stat
         data: {
           object: {
             id: 'cs_1',
+            payment_intent: 'pi_fixture',
             mode: 'payment',
             currency: 'usd',
             livemode: false,

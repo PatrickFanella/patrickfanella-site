@@ -309,3 +309,32 @@ dialog.verification .panel {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+#operations + #health .grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+.metric {
+  border-left: 2px solid var(--cobalt);
+  padding: 0.5rem 1rem;
+}
+.metric strong,
+.metric small {
+  display: block;
+}
+.metric small {
+  color: var(--dim);
+}
+.panel details {
+  margin: 1rem 0;
+}
+.panel details ol {
+  padding-inline-start: 1.4rem;
+}
+.panel details li {
+  margin-bottom: 0.5rem;
+}
+@media (max-width: 740px) {
+  nav a {
+    padding: 0.6rem 0.55rem;
+    font-size: 0.91rem;
+  }
+}

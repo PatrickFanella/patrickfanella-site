@@ -212,9 +212,30 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   const download = page.waitForEvent('download')
   await page.getByText('Download PDF').click()
   assert.equal(await (await download).failure(), null)
-  for (const name of ['Projects', 'Clients & terms', 'Documents', 'Inquiries', 'Stripe', 'Payments']) {
+  for (const name of [
+    'Projects',
+    'Clients & terms',
+    'Documents',
+    'Inquiries',
+    'Stripe',
+    'Transactions',
+    'Collect',
+    'Client portals',
+    'Payments',
+  ]) {
     await page.getByRole('link', { name, exact: true }).click()
+    await page.locator('nav a[aria-current]').filter({ hasText: name }).waitFor()
     await page.locator('#view .panel').first().waitFor()
+    if (name === 'Client portals') {
+      await page.locator('#view select').selectOption({ label: 'Test client' })
+      await page.getByText('Create portal link', { exact: true }).click()
+      await page.getByRole('dialog').getByText('Cancel').click()
+    }
+    if (name === 'Stripe') {
+      assert.equal(await page.locator('#environment').inputValue(), 'test')
+      await page.locator('#environment').selectOption('live')
+      await page.getByText('Connect live account', { exact: true }).first().waitFor()
+    }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)
   }
   await page.getByText('Projects', { exact: true }).first().click()
@@ -230,7 +251,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
 })
 
 test('payment changes and PDF disclosure require a fresh second factor beyond the session', async (t) => {
-  const { db, send, password, code } = await fixture(t)
+  const { db, send, password, code, base } = await fixture(t)
   const auth = { password, code: code() }
   const response = await send('login', auth)
   const cookie = response.headers.get('set-cookie').split(';')[0]
@@ -290,4 +311,19 @@ test('payment changes and PDF disclosure require a fresh second factor beyond th
   const duplicate = await (await request('docs.duplicate', { id })).json()
   assert.equal(duplicate.document.data.payment.includeBank, false)
   assert.equal((await request('docs.pdf', { id: duplicate.document.id })).status, 200)
+  const { client } = await (await request('docs.client.save', { name: 'Example' })).json()
+  const clientId = client.id
+  const { document: sent } = await (
+    await request('docs.save', { ...invoice, id, status: 'sent', clientId })
+  ).json()
+
+  const result = await (await verify('portal.create', { clientId })).json()
+  assert.ok(result.portal, result.error)
+  const { portal } = result
+  const url = base + new URL(portal.url).pathname + '/invoice/' + sent.id + '.pdf'
+  const shared = await fetch(url)
+  assert.equal(shared.headers.get('content-type'), 'application/pdf')
+  assert.equal(Buffer.from(await shared.arrayBuffer()).includes(settings.link), false)
+  db.exec('UPDATE office_client_portals SET enabled=0')
+  assert.equal((await fetch(url)).status, 404)
 })
