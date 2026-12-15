@@ -1,0 +1,44 @@
+{
+    auto_https off
+    admin off
+}
+
+:8080 {
+    encode zstd gzip
+    @office path /admin /admin/* /contact/inquiry
+    handle @office {
+        reverse_proxy office:8787 {
+            header_up X-Office-Client {http.request.remote.host}
+        }
+    }
+    handle /healthz {
+        respond "ok" 200
+    }
+    @immutable path_regexp immutable ^/(_astro/.+[.-][A-Za-z0-9_-]{8}\.[A-Za-z0-9]+|clpr/[a-f0-9]{40}/.+)$
+    handle @immutable {
+        header Cache-Control "public, max-age=31536000, immutable"
+        root * /published/assets
+        file_server {
+            pass_thru
+        }
+        file_server {
+            root /srv/assets
+        }
+    }
+    handle {
+        header {
+            Content-Security-Policy "default-src 'self'; base-uri 'self'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; img-src 'self' data:; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "no-referrer"
+            Cache-Control "no-cache"
+            -Server
+        }
+        @published file {
+            root /published/current
+            try_files /index.html
+        }
+        root @published /published/current
+        root * /srv/current
+        file_server
+    }
+}

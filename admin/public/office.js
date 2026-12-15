@@ -1,0 +1,90 @@
+import { renderDocuments } from './documents.js'
+import { renderContact } from './contact.js'
+import { renderProjects } from './projects.js'
+
+const login = document.querySelector('#login')
+const logout = document.querySelector('#logout')
+const nav = document.querySelector('nav')
+const view = document.querySelector('#view')
+const alert = document.querySelector('[role=alert]')
+
+function showError(message) {
+  alert.textContent = message
+  alert.hidden = false
+}
+function signedOut() {
+  nav.hidden = logout.hidden = true
+  view.replaceChildren()
+  login.hidden = false
+  login.reset()
+}
+async function api(action, input = {}) {
+  alert.hidden = true
+  try {
+    const response = await fetch('/admin/api', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, input }),
+    })
+    if (response.status === 401) signedOut()
+    if (!response.ok) throw new Error((await response.json()).error)
+    return response.headers.get('Content-Type')?.includes('application/json') ? response.json() : response.blob()
+  } catch (error) {
+    showError(error.message)
+    throw error
+  }
+}
+
+let proposal
+async function openSection() {
+  if (nav.hidden) return
+  const current = [...nav.children].find((a) => a.hash === location.hash) || nav.firstElementChild
+  for (const a of nav.children) a.removeAttribute('aria-current')
+  current.setAttribute('aria-current', 'page')
+  const section = current.hash.slice(1)
+  document.title = current.textContent + ' · Private office'
+  const root = document.createElement('section')
+  view.replaceChildren(root)
+  const lead = proposal
+  proposal = undefined
+  try {
+    if (section === 'projects') await renderProjects(root, api)
+    else if (section === 'inquiries')
+      await renderContact(root, api, (person) => {
+        proposal = person
+        location.hash = 'documents'
+      })
+    else await renderDocuments(root, api, section, lead)
+  } catch (error) {
+    showError(error.message)
+  }
+}
+function enter() {
+  login.reset()
+  login.hidden = true
+  nav.hidden = logout.hidden = false
+  openSection()
+}
+login.onsubmit = async (event) => {
+  event.preventDefault()
+  login.querySelector('button').disabled = true
+  try {
+    await api('login', Object.fromEntries(new FormData(login)))
+    enter()
+  } catch {
+    login.elements.code.value = ''
+  } finally {
+    login.querySelector('button').disabled = false
+  }
+}
+logout.onclick = async () => {
+  await api('logout')
+  location.replace('/admin/')
+}
+window.addEventListener('hashchange', openSection)
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload()
+})
+api('session')
+  .then(({ active }) => (active ? enter() : signedOut()))
+  .catch(signedOut)

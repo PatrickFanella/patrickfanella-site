@@ -33,6 +33,8 @@ jobs:
         run: npm run test:unit
       - name: Install recording browser
         run: npx playwright install --with-deps chromium
+      - name: Test private office with disposable data
+        run: npm ci --prefix admin && node --test admin/*.test.mjs
       - name: Record the visitor worker and build its static evidence
         run: npm run record:clpr
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

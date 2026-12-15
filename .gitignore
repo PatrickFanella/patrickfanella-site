@@ -10,3 +10,9 @@ __pycache__/
 business/**/*.pdf
 business/clients/
 business/private.json
+
+# Temporary static builds and private office data
+.office-build-*/
+office.sqlite*
+admin/credentials.json
+admin/mail.env

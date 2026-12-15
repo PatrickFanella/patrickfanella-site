@@ -26,6 +26,17 @@ const seo = { service: { name: 'Backend, full-stack and AI integration consultin
   <p class="lead contact-lead">I take contract and consulting work: building a backend, fixing one that is slow or fragile, taking over one that nobody owns any more, or adding AI features to a product. Chicago or remote.</p>
   <p class="contact-email"><a href={`mailto:${recruitingEmail}`}>{recruitingEmail}</a></p>
   <p>Send a few lines about what you are building, where it is stuck and when you need it.</p>
+  <form class="inquiry-form" action="/contact/inquiry" method="post" data-inquiry-form>
+    <div class="inquiry-form-grid">
+      <label>Your name <input name="name" autocomplete="name" required maxlength="160" /></label>
+      <label>Email <input name="email" type="email" autocomplete="email" required maxlength="320" /></label>
+      <label>Company <input name="company" autocomplete="organization" maxlength="200" /></label>
+      <label class="inquiry-website" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off" /></label>
+    </div>
+    <label>What are you working on? <textarea name="message" required maxlength="8000" rows="7"></textarea></label>
+    <p class="form-result" role="status" aria-live="polite"></p>
+    <button type="submit">Send inquiry</button>
+  </form>
   <section aria-labelledby="take-on">
     <h2 class="group-title" id="take-on">What I take on</h2>
     <dl class="services">{services.map(service => <div><dt>{service.name}</dt><dd set:html={service.body} /></div>)}</dl>
@@ -63,9 +74,37 @@ const seo = { service: { name: 'Backend, full-stack and AI integration consultin
   </ul>
   <p>To see the work first, browse the <a href="/projects/">projects</a> or inspect Clpr’s search on the <a href="/desk/">Desk</a>.</p>
 </ContentPage>
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-inquiry-form]')
+  form?.addEventListener('submit', async event => {
+    event.preventDefault()
+    const result = form.querySelector<HTMLElement>('.form-result')
+    const button = form.querySelector<HTMLButtonElement>('button')
+    if (!result || !button) return
+    button.disabled = true
+    result.textContent = ''
+    try {
+      const response = await fetch('/contact/inquiry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(Object.fromEntries(new FormData(form))) })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || 'Your inquiry could not be sent. Please email me instead.')
+      form.reset()
+      result.textContent = 'Thanks. I received your inquiry and will get back to you shortly.'
+    } catch (error) { result.textContent = error instanceof Error ? error.message : 'Your inquiry could not be sent. Please email me instead.' }
+    finally { button.disabled = false }
+  })
+</script>
 <style>
 .content-main .contact-lead { margin-bottom: 1.5rem; }
 .contact-email { font: 700 clamp(1.25rem, 4vw, 1.75rem)/1.3 var(--mono); overflow-wrap: anywhere; }
+.inquiry-form { display: grid; gap: 1rem; max-width: 48rem; margin: 2rem 0 3rem; padding: 1.25rem; border: 1px solid var(--line); background: color-mix(in srgb, var(--ground) 80%, transparent); }
+.inquiry-form label { display: grid; gap: .4rem; font-weight: 700; }
+.inquiry-form input, .inquiry-form textarea { box-sizing: border-box; width: 100%; padding: .7rem; font: inherit; color: inherit; background: transparent; border: 1px solid var(--dim); }
+.inquiry-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.inquiry-website { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.form-result { min-height: 1.5em; margin: 0; }
+.inquiry-form button { justify-self: start; padding: .7rem 1rem; border: 1px solid var(--text); background: var(--text); color: var(--ground); font: 700 1rem var(--mono); cursor: pointer; }
+.inquiry-form button:disabled { opacity: .6; cursor: wait; }
+@media (max-width: 38rem) { .inquiry-form-grid { grid-template-columns: 1fr; } }
 .services { display: grid; gap: 1.25rem; max-width: 65ch; margin: 0; }
 .services dt { font-weight: 700; }
 .services dd { margin: .25rem 0 0; }

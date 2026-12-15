@@ -1,0 +1,255 @@
+@font-face {
+  font-family: Hanken;
+  src: url(/admin/body.woff2);
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: Display;
+  src: url(/admin/display.woff2);
+  font-weight: 100 900;
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+  min-width: 0;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  font:
+    17px/1.45 Hanken,
+    sans-serif;
+  color: #0e1422;
+  background: #f8f7f2;
+  --line: #c4c6c7;
+  --accent: #1946ac;
+}
+body {
+  margin: auto;
+  width: min(1380px, 94%);
+  padding: 1rem 0 5rem;
+  overflow-wrap: anywhere;
+}
+header,
+nav,
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+}
+header {
+  border-bottom: 3px solid;
+  padding-bottom: 0.8rem;
+}
+header strong,
+h1,
+h2 {
+  font:
+    800 clamp(2rem, 4vw, 3rem)/1.1 Display,
+    sans-serif;
+  letter-spacing: -0.015em;
+  margin: 0;
+}
+header span,
+.status {
+  font: 700 0.76rem monospace;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+header button {
+  margin-left: auto;
+}
+nav {
+  border-bottom: 1px solid var(--line);
+  gap: 0;
+  margin-bottom: 1.5rem;
+}
+nav a {
+  padding: 1rem;
+  color: inherit;
+  text-decoration: none;
+  font-weight: 700;
+  border-bottom: 4px solid transparent;
+}
+nav a[aria-current],
+nav a:hover {
+  color: var(--accent);
+  border-color: currentColor;
+}
+a {
+  color: var(--accent);
+}
+.panel,
+#login {
+  background: white;
+  padding: clamp(0.9rem, 2vw, 2rem);
+  border: 1px solid var(--line);
+  margin-bottom: 1rem;
+}
+#login {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 25rem;
+  margin: 10vh auto;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.row {
+  align-items: end;
+  margin: 0.8rem 0;
+}
+.row > * {
+  max-width: 100%;
+}
+label {
+  display: block;
+  font-weight: 650;
+  font-size: 0.9rem;
+  margin-block: 0.5rem;
+}
+.row > label {
+  margin: 0;
+  flex: 1 1 10rem;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: 1rem;
+  min-height: 44px;
+  border: 1px solid #767d89;
+  padding: 0.55rem 0.75rem;
+  color: inherit;
+  background: white;
+  max-width: 100%;
+}
+input:not([type='checkbox'], [type='radio']),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  font-weight: 400;
+}
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+input:is([type='checkbox'], [type='radio']) {
+  min-height: 0;
+  width: 1.2rem;
+  height: 1.2rem;
+  vertical-align: middle;
+}
+button {
+  background: #0e1422;
+  color: white;
+  font-weight: 700;
+  border-color: #0e1422;
+  cursor: pointer;
+}
+button.secondary {
+  background: white;
+  color: #0e1422;
+}
+button:hover {
+  background: var(--accent);
+  color: white;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+:focus-visible {
+  outline: 3px solid #255eef;
+  outline-offset: 3px;
+}
+[role='alert'] {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  background: #ffe7dc;
+  color: #822008;
+  padding: 1rem;
+  border-left: 4px solid;
+}
+.inquiry {
+  border-top: 1px solid var(--line);
+  padding: 1rem 0;
+}
+.inquiry h3 {
+  margin: 0;
+}
+.message {
+  white-space: pre-wrap;
+}
+.muted,
+small {
+  color: #48546a;
+}
+iframe,
+img {
+  max-width: 100%;
+}
+fieldset {
+  border: 1px solid var(--line);
+  margin: 0.8rem 0;
+}
+@media (max-width: 620px) {
+  nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  nav a {
+    padding: 0.65rem 0.3rem;
+  }
+  header span {
+    display: none;
+  }
+  .row > label {
+    flex-basis: 100%;
+  }
+}
+.editor {
+  display: grid;
+  grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
+  gap: 1rem;
+  align-items: start;
+}
+.preview {
+  position: sticky;
+  top: 0;
+}
+.preview iframe {
+  background: white;
+  width: 100%;
+  height: 72vh;
+  border: 1px solid var(--line);
+}
+.project-form + article img {
+  max-height: 20rem;
+}
+.panel ol {
+  padding: 0;
+}
+.panel li.row {
+  border-bottom: 1px solid var(--line);
+  justify-content: space-between;
+  padding-bottom: 0.8rem;
+}
+@media (max-width: 850px) {
+  .editor {
+    display: block;
+  }
+  .preview {
+    position: static;
+  }
+}
