@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "otpauth": "9.6.0"
+    "otpauth": "9.6.0",
+    "qrcode": "1.5.4",
+    "stripe": "23.3.0"
   }
 }

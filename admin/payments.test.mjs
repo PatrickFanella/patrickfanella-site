@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { getPaymentVersion, payments } from './payments.mjs'
+import { forRendering, paymentOptions } from './invoice-payments.mjs'
 
 const secret = () => randomBytes(32)
 const settings = {
@@ -153,4 +154,39 @@ test('rejects wrong keys, damaged ciphertext and swapping versions', () => {
   assert.throws(() => getPaymentVersion(db, key, 2, true), /could not be read/)
   db.exec('UPDATE office_payment_settings SET version=1, ciphertext=zeroblob(length(ciphertext))')
   assert.throws(() => getPaymentVersion(db, key, 1, true), /could not be read/)
+})
+
+test('encrypts wire details and only includes them when an invoice elects disclosure', () => {
+  const db = new DatabaseSync(':memory:'),
+    key = secret()
+  const wire = {
+    ...settings,
+    wireRouting: '021000021',
+    wireAccount: '987654321',
+    beneficiaryAddress: '1 Example Plaza\nExample City, NY 10001',
+    swiftBic: 'BOFAUS3N',
+    wireInstructions: 'Use the invoice number as the wire reference.',
+    defaults: { ...settings.defaults, wire: true, includeWire: false },
+  }
+  payments(db, 'payments.save', { version: 0, settings: wire }, key)
+  const row = db.prepare('SELECT quote(ciphertext) AS value FROM office_payment_settings').get()
+  assert.doesNotMatch(row.value, /987654321|BOFAUS3N/)
+  assert.equal(payments(db, 'payments.get', {}, key).settings.wireAccount, '••••4321')
+  const withoutNumbers = forRendering(db, key, {
+    type: 'invoice',
+    payment: { version: 1, wire: true, includeWire: false, notice: false },
+  })
+  assert.match(withoutNumbers.paymentInstructions.join('\n'), /contact me separately/)
+  const disclosed = forRendering(
+    db,
+    key,
+    { type: 'invoice', payment: { version: 1, wire: true, includeWire: true, notice: false } },
+    true,
+  )
+  assert.match(disclosed.paymentInstructions.join('\n'), /987654321/)
+  assert.match(disclosed.paymentInstructions.join('\n'), /BOFAUS3N/)
+  assert.throws(
+    () => paymentOptions({ version: 1, online: true, stripe: true }),
+    /either a payment link or Stripe Checkout/,
+  )
 })

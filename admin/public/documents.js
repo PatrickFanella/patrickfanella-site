@@ -270,7 +270,9 @@ function paymentFields(parent, state, stored, locked, isNew) {
     }
     const previous = current.version !== version
     const canPrint = current.version > 0 && (previous || settings.account)
+    const canWirePrint = current.version > 0 && (previous || (settings.wireRouting && settings.wireAccount))
     const canLink = current.version > 0 && (previous || settings.link)
+    const stripeReady = state.stripeReady === true
     if (previous) {
       append(
         box,
@@ -283,8 +285,11 @@ function paymentFields(parent, state, stored, locked, isNew) {
     for (const [name, title] of Object.entries({
       ach: 'Accept ACH transfer',
       includeBank: 'Print full bank details in the PDF',
+      wire: 'Accept domestic wire transfer',
+      includeWire: 'Print full wire details in the PDF',
       check: 'Accept checks',
       online: 'Include online payment link',
+      stripe: 'Accept Stripe Checkout',
       notice: 'Include fraud prevention notice',
     })) {
       const label = append(box, 'label')
@@ -298,17 +303,34 @@ function paymentFields(parent, state, stored, locked, isNew) {
     const warning = append(
       box,
       'small',
-      'The preview masks both numbers. Downloading the unencrypted PDF requires your password and a new authenticator code.',
+      'The preview masks bank and wire numbers. Downloading an unencrypted PDF with either requires your password and a new authenticator code.',
     )
-    if (!locked && (!canPrint || !canLink))
-      append(box, 'small', 'You can add bank details or a payment link in Payments. Save this draft first.')
-    function sync() {
+    if (!locked && (!canPrint || !canWirePrint || !canLink))
+      append(
+        box,
+        'small',
+        'You can add bank or wire details and a payment link in Payments. Save this draft first.',
+      )
+    if (!stripeReady)
+      append(box, 'small', 'Connect Stripe in the Stripe tab before accepting Stripe Checkout.')
+    if (stripeReady)
+      append(box, 'small', 'Stripe links and QR codes appear on the PDF after you mark the invoice sent.')
+    function sync(event) {
       if (!options.ach.checked) options.includeBank.checked = false
+      if (!options.wire.checked) options.includeWire.checked = false
       options.includeBank.disabled = locked || !options.ach.checked || !canPrint
+      options.includeWire.disabled = locked || !options.wire.checked || !canWirePrint
       options.online.disabled = locked || !canLink
-      warning.hidden = !options.includeBank.checked
+      options.stripe.disabled = locked || !stripeReady
+      if (event?.target === options.online && options.online.checked) options.stripe.checked = false
+      if (options.stripe.checked) options.online.checked = false
+      warning.hidden = !options.includeBank.checked && !options.includeWire.checked
       options.ach.setCustomValidity(
-        options.ach.checked || options.check.checked || options.online.checked
+        options.ach.checked ||
+          options.wire.checked ||
+          options.check.checked ||
+          options.online.checked ||
+          options.stripe.checked
           ? ''
           : 'Choose a payment method.',
       )
@@ -321,7 +343,7 @@ function paymentFields(parent, state, stored, locked, isNew) {
     })
   }
   function change() {
-    draw({ ...settings.defaults, version, includeBank: false })
+    draw({ ...settings.defaults, version, includeWire: false, includeBank: false })
     box.dispatchEvent(new Event('input', { bubbles: true }))
   }
   draw(stored || (isNew ? { ...settings.defaults, version } : null))
@@ -376,6 +398,7 @@ export async function renderDocuments(root, api, section, lead, navigate) {
         const row = append(results, 'div', '', 'row')
         append(row, 'strong', title)
         append(row, 'span', late ? 'Overdue' : doc.status, 'status')
+        if (doc.stripeStatus) append(row, 'span', 'Stripe · ' + doc.stripeStatus, 'status')
         if (doc.due)
           append(
             row,
@@ -538,13 +561,14 @@ export async function renderDocuments(root, api, section, lead, navigate) {
     if (id) {
       button(actions, 'Duplicate', async () => edit((await api('docs.duplicate', { id })).document))
       button(actions, 'Download PDF', async () => {
-        const verification = data.payment?.includeBank
-          ? await requestVerification({
-              title: 'Export bank details',
-              message:
-                'This PDF will contain the full routing and account numbers. Confirm with your password and a fresh authenticator code.',
-            })
-          : {}
+        const verification =
+          data.payment?.includeBank || data.payment?.includeWire
+            ? await requestVerification({
+                title: 'Export bank details',
+                message:
+                  'This PDF will contain full bank or wire numbers. Confirm with your password and a fresh authenticator code.',
+              })
+            : {}
         if (!verification) return
         const link = document.createElement('a')
         link.href = URL.createObjectURL(await api('docs.pdf', { id, ...verification }))

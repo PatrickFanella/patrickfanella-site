@@ -5,7 +5,7 @@
 
 :8080 {
     encode zstd gzip
-    @office path /admin /admin/* /contact/inquiry
+    @office path /admin /admin/* /contact/inquiry /pay/*
     handle @office {
         reverse_proxy office:8787 {
             header_up X-Office-Client {http.request.remote.host}

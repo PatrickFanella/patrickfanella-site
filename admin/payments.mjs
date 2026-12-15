@@ -6,9 +6,23 @@ const blank = () => ({
   accountType: 'checking',
   routing: '',
   account: '',
+  wireRouting: '',
+  wireAccount: '',
+  beneficiaryAddress: '',
+  swiftBic: '',
+  wireInstructions: '',
   link: '',
   instructions: '',
-  defaults: { ach: true, check: true, online: false, notice: true, includeBank: false },
+  defaults: {
+    ach: true,
+    wire: false,
+    includeWire: false,
+    check: true,
+    online: false,
+    stripe: false,
+    notice: true,
+    includeBank: false,
+  },
 })
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
 
@@ -33,16 +47,26 @@ function redact(value) {
   return value ? (value.length <= 4 ? '••••' : '••••' + value.slice(-4)) : ''
 }
 function containsSensitive(textValue, settings) {
-  return [settings.routing, settings.account].filter(Boolean).some((value) => textValue.includes(value))
+  return [settings.routing, settings.account, settings.wireRouting, settings.wireAccount]
+    .filter(Boolean)
+    .some((value) => textValue.includes(value))
 }
 function clean(input = {}, prior = blank()) {
   const routing = text(input.routing, 'Routing number', 9)
   const account = text(input.account, 'Account number', 17)
+  const wireRouting = text(input.wireRouting, 'Wire routing number', 9)
+  const wireAccount = text(input.wireAccount, 'Wire account number', 34)
   if (Boolean(routing) !== Boolean(account))
     throw fail('Enter both routing and account numbers, or leave both blank to keep the saved bank details.')
   if (routing && (!validRouting(routing) || /^0+$/.test(routing)))
     throw fail('Enter a valid nine-digit ACH routing number.')
   if (account && !/^\d{4,17}$/.test(account)) throw fail('Enter a 4–17 digit account number.')
+  if (Boolean(wireRouting) !== Boolean(wireAccount))
+    throw fail('Enter both wire numbers or leave both blank to keep the saved pair.')
+  if (wireRouting && (!validRouting(wireRouting) || /^0+$/.test(wireRouting)))
+    throw fail('Enter a valid nine-digit domestic wire routing number.')
+  if (wireAccount && !/^[A-Za-z0-9-]{4,34}$/.test(wireAccount))
+    throw fail('Enter a 4–34 character wire account number.')
   const accountType =
     input.accountType === 'savings'
       ? 'savings'
@@ -76,39 +100,55 @@ function clean(input = {}, prior = blank()) {
     accountType,
     routing: routing || prior.routing || '',
     account: account || prior.account || '',
+    wireRouting: wireRouting || prior.wireRouting || '',
+    wireAccount: wireAccount || prior.wireAccount || '',
+    beneficiaryAddress: text(input.beneficiaryAddress, 'Beneficiary address', 500),
+    swiftBic: text(input.swiftBic, 'SWIFT/BIC', 11).toUpperCase(),
+    wireInstructions: text(input.wireInstructions, 'Wire instructions', 1000),
     link,
     instructions: text(input.instructions, 'Payment instructions', 2000),
     defaults,
   }
-  if (settings.account && (!settings.holder || !settings.bank))
+  if ((settings.account || settings.wireAccount) && (!settings.holder || !settings.bank))
     throw fail('Account holder and bank name are required with bank details.')
-  if (!defaults.ach && !defaults.check && !defaults.online) throw fail('Choose at least one payment method.')
+  if (settings.swiftBic && !/^[A-Z0-9]{8}([A-Z0-9]{3})?$/.test(settings.swiftBic))
+    throw fail('Enter an 8 or 11 character SWIFT/BIC code.')
+  if (!defaults.ach && !defaults.wire && !defaults.check && !defaults.online && !defaults.stripe)
+    throw fail('Choose at least one payment method.')
+  if (defaults.online && defaults.stripe) throw fail('Choose either an external payment link or Stripe.')
   if (defaults.online && !settings.link) throw fail('Add a payment link before enabling online payments.')
   if (defaults.includeBank && (!defaults.ach || !settings.account))
     throw fail('Enable ACH and save bank details before including them on invoices.')
+  if (defaults.includeWire && (!defaults.wire || !settings.wireRouting || !settings.wireAccount))
+    throw fail(
+      'Enable wire transfer and save its routing and account numbers before including them on invoices.',
+    )
   for (const [name, value] of Object.entries({
     holder: settings.holder,
     bank: settings.bank,
+    beneficiaryAddress: settings.beneficiaryAddress,
+    swiftBic: settings.swiftBic,
+    wireInstructions: settings.wireInstructions,
     link: settings.link,
     instructions: settings.instructions,
   }))
     if (containsSensitive(value, settings)) throw fail(`Do not put routing or account numbers in ${name}.`)
   return settings
 }
-function seal(key, version, settings) {
+export function seal(key, version, settings, purpose = 'office-payment-settings') {
   const nonce = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 })
-  cipher.setAAD(Buffer.from(`office-payment-settings:${version}`))
+  cipher.setAAD(Buffer.from(`${purpose}:${version}`))
   const ciphertext = Buffer.concat([cipher.update(JSON.stringify(settings), 'utf8'), cipher.final()])
   return { ciphertext, nonce, tag: cipher.getAuthTag() }
 }
-function open(key, row) {
+export function open(key, row, purpose = 'office-payment-settings') {
   try {
     const nonce = Buffer.from(row.nonce)
     const tag = Buffer.from(row.tag)
     if (nonce.length !== 12 || tag.length !== 16) throw new Error('Invalid payment ciphertext')
     const cipher = createDecipheriv('aes-256-gcm', key, nonce, { authTagLength: 16 })
-    cipher.setAAD(Buffer.from(`office-payment-settings:${row.version}`))
+    cipher.setAAD(Buffer.from(`${purpose}:${row.version}`))
     cipher.setAuthTag(tag)
     return JSON.parse(
       Buffer.concat([cipher.update(Buffer.from(row.ciphertext)), cipher.final()]).toString('utf8'),
@@ -118,7 +158,13 @@ function open(key, row) {
   }
 }
 function masked(settings) {
-  return { ...settings, routing: redact(settings.routing), account: redact(settings.account) }
+  return {
+    ...settings,
+    routing: redact(settings.routing),
+    account: redact(settings.account),
+    wireRouting: redact(settings.wireRouting),
+    wireAccount: redact(settings.wireAccount),
+  }
 }
 function latest(db) {
   return db.prepare('SELECT * FROM office_payment_settings ORDER BY version DESC LIMIT 1').get()
