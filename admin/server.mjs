@@ -5,10 +5,19 @@ import { DatabaseSync } from 'node:sqlite'
 import { authentication } from './auth.mjs'
 import { contact } from './contact.mjs'
 import { documents } from './documents.mjs'
+import { payments } from './payments.mjs'
 import { projects } from './projects.mjs'
 
 const files = new Map()
-for (const name of ['index.html', 'office.css', 'office.js', 'documents.js', 'contact.js', 'projects.js']) {
+for (const name of [
+  'index.html',
+  'office.css',
+  'office.js',
+  'documents.js',
+  'payments.js',
+  'contact.js',
+  'projects.js',
+]) {
   files.set('/admin/' + name, new URL('./public/' + name, import.meta.url))
 }
 for (const [name, font] of [
@@ -18,7 +27,10 @@ for (const [name, font] of [
 ]) {
   files.set(
     '/admin/' + name + '.woff2',
-    new URL(`../node_modules/@fontsource-variable/${font}/files/${font}-latin-wght-normal.woff2`, import.meta.url),
+    new URL(
+      `../node_modules/@fontsource-variable/${font}/files/${font}-latin-wght-normal.woff2`,
+      import.meta.url,
+    ),
   )
 }
 const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', woff2: 'font/woff2' }
@@ -45,7 +57,7 @@ async function readJson(req, limit) {
   fail(400, 'Expected a JSON object.')
 }
 
-export function office(db, credentials, origin) {
+export function office(db, credentials, origin, paymentKey) {
   const auth = authentication(db, credentials)
   const attempts = new Map()
   function limit(key, max) {
@@ -107,13 +119,25 @@ export function office(db, credentials, origin) {
         return json({ active: false })
       }
       if (action === 'contact.submit' || action === 'contact.importLegacy') fail(404, 'Unknown action.')
+      async function reauthenticate() {
+        limit('login', 40)
+        limit('login-' + ip, 8)
+        if (!(await auth.verify(input)) || !auth.valid(token))
+          fail(
+            403,
+            'Enter your password and a fresh authenticator code. Wait for the next code if you just signed in.',
+          )
+      }
+      if (action === 'payments.save' || action === 'payments.reveal') await reauthenticate()
+      if (['payments.get', 'payments.save', 'payments.reveal'].includes(action))
+        return json(payments(db, action, input, paymentKey))
       const handler = new Map([
         ['contact', contact],
         ['docs', documents],
         ['projects', projects],
       ]).get(action.split('.')[0])
       if (!handler) fail(404, 'Unknown action.')
-      const result = await handler(db, action, input)
+      const result = await handler(db, action, input, { paymentKey, reauthenticate })
       if (!(result instanceof Response)) return json(result)
       const bytes = Buffer.from(await result.arrayBuffer())
       res.writeHead(result.status, Object.fromEntries(result.headers))
@@ -131,10 +155,21 @@ export function office(db, credentials, origin) {
 if (import.meta.main) {
   process.umask(0o077)
   const { ADMIN_DATA: dir, ADMIN_ORIGIN: origin, ADMIN_CREDENTIALS: file } = process.env
-  if (!isAbsolute(dir) || !isAbsolute(file) || new URL(origin).origin !== origin || !origin.startsWith('https://'))
+  if (
+    !isAbsolute(dir) ||
+    !isAbsolute(file) ||
+    new URL(origin).origin !== origin ||
+    !origin.startsWith('https://')
+  )
     throw new Error('Set absolute private data and credential paths and the HTTPS site origin.')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const db = new DatabaseSync(join(dir, 'office.sqlite'))
   db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000')
-  office(db, JSON.parse(readFileSync(file, 'utf8')), origin).listen(8787, process.env.ADMIN_BIND || '127.0.0.1')
+  const keyFile = process.env.ADMIN_PAYMENT_KEY_FILE
+  const key = keyFile ? readFileSync(keyFile) : undefined
+  if (key && key.length !== 32) throw new Error('The payment key must contain 32 random bytes.')
+  office(db, JSON.parse(readFileSync(file, 'utf8')), origin, key).listen(
+    8787,
+    process.env.ADMIN_BIND || '127.0.0.1',
+  )
 }

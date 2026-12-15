@@ -24,30 +24,36 @@ export function authentication(db, { salt, hash, secret }) {
     ON CONFLICT(id) DO UPDATE SET last_step=excluded.last_step WHERE last_step < excluded.last_step`)
   const sessions = new Map()
   let busy = false
+  async function verify({ password, code }) {
+    if (
+      busy ||
+      typeof password !== 'string' ||
+      password.length > 512 ||
+      typeof code !== 'string' ||
+      !/^\d{6}$/.test(code)
+    )
+      return
+    busy = true
+    try {
+      const key = await derive(password, salt)
+      const timestamp = Date.now()
+      const delta = totp.validate({ token: code, timestamp, window: 1 })
+      if (!timingSafeEqual(key, Buffer.from(hash, 'hex')) || delta === null) return
+      if (!consume.run(Math.floor(timestamp / 30000) + delta).changes) return
+      return true
+    } finally {
+      busy = false
+    }
+  }
   return {
-    async login({ password, code }) {
-      if (
-        busy ||
-        typeof password !== 'string' ||
-        password.length > 512 ||
-        typeof code !== 'string' ||
-        !/^\d{6}$/.test(code)
-      )
-        return
-      busy = true
-      try {
-        const key = await derive(password, salt)
-        const timestamp = Date.now()
-        const delta = totp.validate({ token: code, timestamp, window: 1 })
-        if (!timingSafeEqual(key, Buffer.from(hash, 'hex')) || delta === null) return
-        if (!consume.run(Math.floor(timestamp / 30000) + delta).changes) return
-        const token = randomBytes(32).toString('hex')
-        for (const [id, expiry] of sessions) if (expiry <= timestamp) sessions.delete(id)
-        sessions.set(token, timestamp + 8 * 3600_000)
-        return token
-      } finally {
-        busy = false
-      }
+    verify,
+    async login(input) {
+      if (!(await verify(input))) return
+      const timestamp = Date.now()
+      const token = randomBytes(32).toString('hex')
+      for (const [id, expiry] of sessions) if (expiry <= timestamp) sessions.delete(id)
+      sessions.set(token, timestamp + 8 * 3600_000)
+      return token
     },
     valid: (token) => sessions.get(token) > Date.now(),
     logout: (token) => sessions.delete(token),

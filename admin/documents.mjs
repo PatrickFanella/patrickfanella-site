@@ -1,4 +1,5 @@
 import { addDays, invoiceTotals } from '../business/lib.mjs'
+import { forRendering, paymentOptions } from './invoice-payments.mjs'
 import { chromium } from '@playwright/test'
 import { footerFor, loadContext, renderHtml } from '../business/documents.mjs'
 
@@ -111,6 +112,12 @@ function cleanDocument(input = {}) {
   const type = String(input.type ?? '').trim()
   if (!types.has(type)) fail('Choose a document type.')
   const data = { ...(input.data && typeof input.data === 'object' ? input.data : {}), type }
+  if (data.payment != null) {
+    if (type !== 'invoice') fail('Payment options are only available for invoices.')
+    data.payment = paymentOptions(data.payment)
+    delete data.paymentInstructions
+  }
+  delete data.paymentLink
   return {
     type,
     clientId: input.clientId ? Number(input.clientId) : null,
@@ -194,7 +201,7 @@ async function pdf(data, savedTerms = {}) {
   const ctx = await loadContext()
   const browser = await chromium.launch({ headless: true })
   try {
-    const page = await browser.newPage()
+    const page = await browser.newPage({ offline: true, javaScriptEnabled: false })
     let html
     try {
       html = renderHtml(data, { ...ctx, terms: { ...ctx.terms, ...savedTerms } })
@@ -224,7 +231,7 @@ async function defaultTerms() {
  * Private document-office RPC handler. `db` is a node:sqlite DatabaseSync.
  * Return values are JSON-safe except `docs.pdf`, which returns a PDF Response.
  */
-export async function documents(db, action, input = {}) {
+export async function documents(db, action, input = {}, { paymentKey, reauthenticate } = {}) {
   migrate(db)
   if (!String(action).startsWith('docs.')) fail('Unknown document action.')
   switch (action) {
@@ -238,6 +245,7 @@ export async function documents(db, action, input = {}) {
     case 'docs.save': {
       if (input.status === 'paid') fail('Mark a sent invoice paid from its saved copy.')
       const value = cleanDocument(input)
+      const printable = forRendering(db, paymentKey, value.data)
       const autoNumber = numberedTypes.has(value.type) && !String(value.data.number ?? '').trim()
       if (autoNumber) value.data.number = 'Draft'
       if (value.status === 'sent')
@@ -249,7 +257,7 @@ export async function documents(db, action, input = {}) {
       if (value.status === 'sent') {
         const ctx = await loadContext()
         try {
-          renderHtml(value.data, ctx)
+          renderHtml({ ...printable, number: value.data.number, terms: value.data.terms }, ctx)
         } catch (error) {
           fail(error.message)
         }
@@ -300,6 +308,7 @@ export async function documents(db, action, input = {}) {
       delete copied.terms
       if (original.type === 'invoice') {
         copied.applyLateFee = false
+        if (copied.payment) copied.payment.includeBank = false
         delete copied.payments
         delete copied.period
         delete copied.due
@@ -331,7 +340,11 @@ export async function documents(db, action, input = {}) {
       const savedTerms =
         documentData.terms ??
         parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
-      const bytes = await pdf(documentData, savedTerms)
+      if (documentData.payment?.includeBank) {
+        if (!reauthenticate) fail('Verify your identity to export bank details.')
+        await reauthenticate()
+      }
+      const bytes = await pdf(forRendering(db, paymentKey, documentData, true), savedTerms)
       const name = `${row.type}-${row.id}.pdf`
       return new Response(bytes, {
         headers: {
@@ -349,7 +362,7 @@ export async function documents(db, action, input = {}) {
         )
         const ctx = await loadContext()
         return {
-          html: renderHtml(value.data, {
+          html: renderHtml(forRendering(db, paymentKey, value.data), {
             ...ctx,
             assets: {
               ...ctx.assets,

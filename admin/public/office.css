@@ -288,3 +288,24 @@ label small {
   display: block;
   margin-top: 0.3rem;
 }
+dialog.verification {
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  max-width: min(100%, 32rem);
+}
+dialog.verification::backdrop {
+  background: rgb(0 0 0 / 0.74);
+}
+dialog.verification .panel {
+  margin: 0;
+  box-shadow: 0 1.5rem 4rem rgb(0 0 0 / 0.45);
+}
+.payments-form fieldset {
+  padding: 1rem;
+}
+
+.payment-reveal {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
