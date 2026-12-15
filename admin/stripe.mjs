@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto'
 import Stripe from 'stripe'
-import { invoiceTotals } from '../business/lib.mjs'
+import { remaining, recordPayment, syncCharge } from './ledger.mjs'
+import { isCollecting, reconcileTerminal } from './terminal.mjs'
+import { stripeServices } from './stripe-services.mjs'
 
 const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/
 const failure = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -10,6 +12,21 @@ const iso = () => new Date().toISOString()
 // Keep this list beside the handler so deployment can register exactly the events it verifies.
 export const stripeEvents = [
   'checkout.session.completed',
+  'charge.refunded',
+  'charge.updated',
+  'charge.dispute.created',
+  'charge.dispute.updated',
+  'charge.dispute.closed',
+  'refund.updated',
+  'payment_intent.succeeded',
+  'payment_intent.payment_failed',
+  'payment_intent.canceled',
+  'terminal.reader.action_failed',
+  'terminal.reader.action_succeeded',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+  'invoice.paid',
+  'invoice.payment_failed',
   'checkout.session.expired',
   'checkout.session.async_payment_succeeded',
   'checkout.session.async_payment_failed',
@@ -32,12 +49,12 @@ function migrate(db) {
 }
 
 function source(db, documentId) {
-  const row = db.prepare('SELECT id,type,status,data FROM office_documents WHERE id=?').get(documentId)
+  const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(documentId)
   if (!row || row.type !== 'invoice' || row.status !== 'sent')
     throw failure('Only sent invoices can be paid online.')
   const data = parse(row.data)
   if (!data.payment?.stripe) throw failure('Stripe payment is not enabled for this invoice.')
-  const amount = invoiceTotals(data).balance
+  const amount = remaining(db, documentId)
   if (!Number.isSafeInteger(amount) || amount <= 0) throw failure('This invoice has no amount due.')
   return { row, data, amount }
 }
@@ -46,7 +63,10 @@ function token() {
   return randomBytes(32).toString('base64url')
 }
 
-export function createStripe(db, { apiKey, webhookSecret, origin, client } = {}) {
+export function createStripe(
+  db,
+  { apiKey, webhookSecret, origin, client, sandbox = false, publishableKey = '', syncClients = false } = {},
+) {
   if (!/^https:\/\/[a-z0-9.-]+$/i.test(origin ?? ''))
     throw new Error('Stripe needs the canonical HTTPS origin.')
   if (!client && !apiKey) return null
@@ -54,19 +74,21 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
   migrate(db)
   const expectedLive = /_(?:live)_/.test(apiKey ?? '')
 
+  const base = origin + (sandbox ? '/pay/test/' : '/pay/')
+  const services = stripeServices(db, stripe, origin, expectedLive)
   function findByToken(value) {
     if (!tokenPattern.test(String(value))) return null
     return db.prepare('SELECT * FROM office_stripe_payments WHERE token=?').get(value) ?? null
   }
   function link(documentId) {
     const payment = db.prepare('SELECT * FROM office_stripe_payments WHERE document_id=?').get(documentId)
-    if (payment) return origin + '/pay/' + payment.token
+    if (payment) return base + payment.token
     const { amount } = source(db, documentId)
     const value = token()
     db.prepare(
       'INSERT INTO office_stripe_payments (document_id,token,amount_cents,created_at,updated_at) VALUES (?,?,?,?,?)',
     ).run(documentId, value, amount, iso(), iso())
-    return origin + '/pay/' + value
+    return base + value
   }
   function describe(value) {
     const payment = findByToken(value)
@@ -78,7 +100,7 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
       return null
     try {
       const { data, amount } = source(db, payment.document_id)
-      if (amount !== payment.amount_cents) return null
+      if (isCollecting(db, payment.document_id)) return null
       return { number: String(data.number ?? ''), balanceCents: amount }
     } catch {
       return null
@@ -87,6 +109,7 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
   async function checkout(value) {
     const payment = findByToken(value)
     if (!payment) throw failure('Invalid payment link.', 404)
+    if (isCollecting(db, payment.document_id)) throw failure('A card reader is collecting this invoice.', 409)
     // Reserve the invoice before awaiting Stripe, including across key rotation and restarts.
     if (
       !db
@@ -106,17 +129,25 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
     }
   }
   async function start(payment) {
-    const { data, amount } = source(db, payment.document_id)
-    if (amount !== payment.amount_cents) throw failure('This invoice changed. Create a new payment link.')
+    const { row, data, amount } = source(db, payment.document_id)
+    if (amount < 50) throw failure('The remaining balance is below the minimum checkout amount.')
+    if (amount !== payment.amount_cents) {
+      if (payment.session_id && payment.state === 'open')
+        throw failure('Check the current open session before continuing.')
+      db.prepare('UPDATE office_stripe_payments SET amount_cents=? WHERE id=?').run(amount, payment.id)
+    }
     if (payment.session_id && payment.state !== 'failed' && payment.state !== 'expired') {
       const prior = await stripe.checkout.sessions.retrieve(payment.session_id)
-      if (prior.status === 'open' && prior.url) return prior.url
+      if (prior.status === 'open') return checkoutResult(prior)
       if (prior.status !== 'expired') throw failure('This payment has already been submitted.', 409)
     }
+    // A public invoice URL never grants access to another customer's stored payment methods.
+    const customerId = syncClients && row.client_id ? await services.customer(row.client_id) : undefined
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
-        payment_method_types: ['card', 'us_bank_account'],
+        payment_method_types: ['card', 'us_bank_account', 'link'],
+
         line_items: [
           {
             price_data: {
@@ -127,12 +158,14 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
             quantity: 1,
           },
         ],
-        success_url: origin + '/pay/received',
-        cancel_url: origin + '/pay/' + payment.token,
+        ...(publishableKey
+          ? { ui_mode: 'embedded_page', return_url: base + 'received' }
+          : { success_url: base + 'received', cancel_url: base + payment.token }),
         metadata: {
           office_payment_id: String(payment.id),
           invoice_id: String(payment.document_id),
           invoice_number: String(data.number),
+          ...(customerId ? { office_customer: customerId } : {}),
         },
         payment_intent_data: {
           metadata: { office_payment_id: String(payment.id), invoice_id: String(payment.document_id) },
@@ -140,13 +173,20 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
       },
       { idempotencyKey: 'invoice-' + payment.token + '-' + (payment.session_id || 'initial') },
     )
-    if (!session.id || !session.url) throw new Error('Stripe did not create a checkout session.')
+    if (!session.id || !(session.url || session.client_secret))
+      throw new Error('Stripe did not create a checkout session.')
     const result = db
       .prepare(
         "UPDATE office_stripe_payments SET session_id=?,state='open',updated_at=? WHERE id=? AND state='starting'",
       )
       .run(session.id, iso(), payment.id)
     if (!result.changes) throw failure('Checkout changed. Please reload the invoice.', 409)
+    return checkoutResult(session)
+  }
+  function checkoutResult(session) {
+    if (session.client_secret && publishableKey)
+      return { clientSecret: session.client_secret, publishableKey }
+    if (!session.url) throw failure('Checkout unavailable.')
     return session.url
   }
   function validated(object) {
@@ -172,18 +212,24 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
     }
     return payment
   }
-  function update(payment, state, paid = false) {
+  function update(payment, state, intent) {
     const stamp = iso()
     db.prepare('UPDATE office_stripe_payments SET state=?,updated_at=? WHERE id=?').run(
       state,
       stamp,
       payment.id,
     )
-    if (paid)
-      db.prepare("UPDATE office_documents SET status='paid',updated_at=? WHERE id=? AND status='sent'").run(
-        stamp,
-        payment.document_id,
-      )
+    if (state === 'paid') {
+      if (!/^pi_[a-zA-Z0-9]+$/.test(intent || '')) throw new Error('Invalid payment intent')
+      recordPayment(db, {
+        documentId: payment.document_id,
+        source: 'stripe',
+        reference: intent,
+        amountCents: payment.amount_cents,
+        method: 'Stripe',
+        metadata: { paymentIntent: intent },
+      })
+    }
   }
   function webhook(raw, signature) {
     if (!webhookSecret) throw failure('Stripe webhook signing is not configured.', 503)
@@ -193,15 +239,23 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
     } catch {
       throw failure('Invalid Stripe signature.')
     }
+    db.prepare('INSERT OR REPLACE INTO office_stripe_health VALUES(1,?)').run(iso())
+    if (!event.type.startsWith('checkout.') || event.data.object.mode === 'subscription')
+      return services.handle(event)
+    return applySession(event)
+  }
+  function applySession(event) {
     const payment = validated(event.data?.object)
     if (!payment || ['expired', 'failed'].includes(payment.state)) return { accepted: false }
     db.exec('BEGIN IMMEDIATE')
     try {
       if (['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) {
         const state = event.data.object.payment_status === 'paid' ? 'paid' : 'processing'
-        if (payment.state !== 'paid') update(payment, state, state === 'paid')
-      } else if (event.type === 'checkout.session.async_payment_failed') update(payment, 'failed')
-      else if (event.type === 'checkout.session.expired' && payment.state !== 'processing')
+        if (payment.state !== 'paid') update(payment, state, event.data.object.payment_intent)
+      } else if (event.type === 'checkout.session.async_payment_failed') {
+        update(payment, 'failed')
+        services.notice(event.id || event.data.object.id, 'Bank payment failed', event.data.object.id)
+      } else if (event.type === 'checkout.session.expired' && payment.state !== 'processing')
         update(payment, 'expired')
       else {
         db.exec('ROLLBACK')
@@ -226,5 +280,109 @@ export function createStripe(db, { apiKey, webhookSecret, origin, client } = {})
       .get(documentId)
     return !row || (row.state === 'open' && !row.session_id) || ['expired', 'failed'].includes(row.state)
   }
-  return { link, describe, checkout, webhook, status, canMarkPaid }
+  function hasPending() {
+    return !!(
+      db
+        .prepare(
+          "SELECT 1 FROM office_stripe_payments WHERE state IN ('starting','processing') OR (state='open' AND session_id IS NOT NULL)",
+        )
+        .get() ||
+      db
+        .prepare(
+          "SELECT 1 FROM office_retainers WHERE state NOT IN ('expired','failed','canceled','incomplete_expired')",
+        )
+        .get() ||
+      (db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_terminal_payments'").get() &&
+        db
+          .prepare(
+            "SELECT 1 FROM office_terminal_payments WHERE state IN ('starting','processing','collecting')",
+          )
+          .get())
+    )
+  }
+  let running = false
+  async function reconcile() {
+    if (running) return { busy: true }
+    running = true
+    let checked = 0,
+      failed = 0
+    async function attempt(fn) {
+      try {
+        await fn()
+        checked++
+      } catch {
+        failed++
+      }
+    }
+    try {
+      for (const row of db
+        .prepare(
+          "SELECT * FROM office_stripe_payments WHERE session_id IS NOT NULL AND state IN ('open','processing')",
+        )
+        .all()) {
+        await attempt(async () => {
+          const session = await stripe.checkout.sessions.retrieve(row.session_id, {
+            expand: ['payment_intent'],
+          })
+          if (session.status === 'open') return
+          const intent = session.payment_intent
+          const type =
+            session.status === 'expired'
+              ? 'expired'
+              : intent?.status === 'requires_payment_method'
+                ? 'async_payment_failed'
+                : 'completed'
+          applySession({
+            type: 'checkout.session.' + type,
+            data: { object: { ...session, payment_intent: intent?.id || intent } },
+          })
+        })
+      }
+      for (const row of db
+        .prepare("SELECT session FROM office_retainers WHERE state='awaiting consent'")
+        .all()) {
+        await attempt(async () => {
+          const session = await stripe.checkout.sessions.retrieve(row.session)
+          if (session.status === 'open') return
+          await services.handle({
+            type: session.status === 'expired' ? 'checkout.session.expired' : 'checkout.session.completed',
+            livemode: session.livemode,
+            data: { object: session },
+          })
+        })
+      }
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_terminal_payments'").get())
+        for (const row of db
+          .prepare(
+            "SELECT payment_intent_id FROM office_terminal_payments WHERE state IN ('processing','collecting')",
+          )
+          .all())
+          await attempt(() => reconcileTerminal(db, stripe, row.payment_intent_id))
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_payment_ledger'").get())
+        for (const row of db
+          .prepare(
+            "SELECT reference FROM office_payment_ledger WHERE source IN ('stripe','terminal') AND kind='payment' ORDER BY id DESC LIMIT 40",
+          )
+          .all())
+          await attempt(() => syncCharge(db, stripe, row.reference))
+      return { checked, failed }
+    } finally {
+      running = false
+    }
+  }
+  return {
+    link,
+    describe,
+    checkout,
+    webhook,
+    status,
+    canMarkPaid,
+    client: stripe,
+    livemode: expectedLive,
+    hasPending,
+    reconcile,
+    services,
+    lastWebhook: () => db.prepare('SELECT last_webhook FROM office_stripe_health').get()?.last_webhook,
+    embedded: !!publishableKey,
+  }
 }

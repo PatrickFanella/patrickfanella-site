@@ -3,7 +3,10 @@ import { readFileSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { authentication } from './auth.mjs'
-import { contact } from './contact.mjs'
+import { ledger } from './ledger.mjs'
+import { terminal } from './terminal.mjs'
+import { portal, publicPortal, sendReminders } from './portal.mjs'
+import { contact, sendMail } from './contact.mjs'
 import { documents } from './documents.mjs'
 import { payments } from './payments.mjs'
 import { stripeConnection } from './stripe-connection.mjs'
@@ -16,6 +19,10 @@ for (const name of [
   'office.css',
   'office.js',
   'stripe.js',
+  'embedded.js',
+  'portal.js',
+  'transactions.js',
+  'terminal.js',
   'documents.js',
   'payments.js',
   'contact.js',
@@ -70,7 +77,10 @@ export function office(
   origin,
   paymentKey,
   connection = stripeConnection(db, paymentKey, origin),
+  testDb = new DatabaseSync(':memory:'),
+  testConnection = stripeConnection(testDb, paymentKey, origin, undefined, true),
 ) {
+  const initialized = Promise.all([documents(db, 'docs.clients'), documents(testDb, 'docs.clients')])
   const auth = authentication(db, credentials)
   const attempts = new Map()
   function limit(key, max) {
@@ -79,7 +89,7 @@ export function office(
     if (!attempts.has(key)) attempts.set(key, { count: 0, until: now + 600000 })
     if (++attempts.get(key).count > max) fail(429, 'Too many attempts. Try again in ten minutes.')
   }
-  return createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store')
     res.setHeader('X-Robots-Tag', 'noindex, nofollow')
     res.setHeader('X-Content-Type-Options', 'nosniff')
@@ -93,6 +103,7 @@ export function office(
       res.end(JSON.stringify(data))
     }
     try {
+      await initialized
       const path = req.url.split('?')[0]
       if (req.method === 'GET' && path === '/admin') return res.writeHead(302, { Location: '/admin/' }).end()
       const file = files.get(path === '/admin/' ? '/admin/index.html' : path)
@@ -100,23 +111,41 @@ export function office(
         res.setHeader('Content-Type', types[file.pathname.split('.').pop()])
         return res.end(readFileSync(file))
       }
-      const stripe = connection.service
-      if (path === '/pay/received' && req.method === 'GET') return checkoutPage(res, null, true)
-      if (path === '/pay/webhook' && req.method === 'POST') {
+      const respond = async (result) => {
+        const bytes = Buffer.from(await result.arrayBuffer())
+        res.writeHead(result.status, Object.fromEntries(result.headers))
+        res.end(bytes)
+      }
+      const ip = req.headers['x-office-client'] || req.socket.remoteAddress
+      if (req.method === 'GET' && path.startsWith('/pay/portal/')) {
+        limit('portal-' + ip, 100)
+        if (path.endsWith('.pdf')) limit('portal-pdf-' + ip, 20)
+        return await respond(await publicPortal(db, path, { stripe: connection.service, origin, paymentKey }))
+      }
+      const sandbox = path.startsWith('/pay/test/')
+      const stripe = (sandbox ? testConnection : connection).service
+      const payPath = sandbox ? path.replace('/pay/test/', '/pay/') : path
+      if (payPath === '/pay/received' && req.method === 'GET')
+        return checkoutPage(res, null, true, { sandbox })
+      if (payPath === '/pay/webhook' && req.method === 'POST') {
         if (!stripe) fail(404, 'Checkout unavailable.')
         const raw = await rawBody(req, 512 * 1024)
         await stripe.webhook(raw, req.headers['stripe-signature'])
         return json({ received: true })
       }
-      const payment = path.match(/^\/pay\/([A-Za-z0-9_-]{32,128})$/)
+      const payment = payPath.match(/^\/pay\/([A-Za-z0-9_-]{32,128})$/)
       if (payment) {
         const id = payment[1]
-        if (req.method === 'GET') return checkoutPage(res, stripe?.describe(id))
+        if (req.method === 'GET')
+          return checkoutPage(res, stripe?.describe(id), false, { sandbox, embedded: stripe?.embedded })
         if (req.method === 'POST' && stripe) {
           if (req.headers.origin !== origin) fail(403, 'Use the invoice link.')
           if (!stripe.describe(id)) fail(409, 'Checkout unavailable or already in progress.')
           limit('pay-' + id, 30)
+          if (stripe.embedded && req.headers['content-type'] !== 'application/json')
+            fail(400, 'Enable JavaScript for secure checkout.')
           const location = await stripe.checkout(id)
+          if (typeof location === 'object') return json(location)
           if (new URL(location).origin !== 'https://checkout.stripe.com') fail(400, 'Checkout unavailable.')
           return res.writeHead(303, { Location: location }).end()
         }
@@ -127,7 +156,6 @@ export function office(
         fail(403, 'This request must come from the site.')
       const token = req.headers.cookie?.match(/(?:^|;\s*)__Host-office=([a-f0-9]{64})(?:;|$)/)?.[1]
       const active = auth.valid(token)
-      const ip = req.headers['x-office-client'] || req.socket.remoteAddress
       if (inquiry) {
         limit('inbox', 100)
         limit('contact-' + ip, 8)
@@ -162,10 +190,60 @@ export function office(
             'Enter your password and a fresh authenticator code. Wait for the next code if you just signed in.',
           )
       }
-      if (action === 'stripe.info') return json(connection.info())
-      if (action === 'stripe.connect') {
+      const test = input.sandbox === true
+      if (test && !['terminal', 'ledger', 'stripe'].includes(action.split('.')[0]) && action !== 'docs.list')
+        fail(400, 'Unavailable in test mode.')
+      const storage = test ? testDb : db,
+        selected = test ? testConnection : connection
+      const provider = selected.service
+      if (action === 'stripe.info') return json(selected.info())
+      if (action === 'stripe.settings') return json(selected.settings())
+      if (action === 'stripe.connect' || action === 'stripe.disconnect') {
         await reauthenticate()
-        return json(await connection.connect(input.apiKey))
+        return json(
+          action === 'stripe.connect'
+            ? await selected.connect(input.apiKey, input)
+            : await selected.disconnect(),
+        )
+      }
+      if (action.startsWith('stripe.')) {
+        if (!provider) fail(400, 'Connect this Stripe environment first.')
+        if (action === 'stripe.health') return json(await selected.health())
+        if (action === 'stripe.reconcile') return json(await provider.reconcile())
+        if (action === 'stripe.overview') return json(provider.services.overview())
+        if (action === 'stripe.demo' && test) {
+          const sample =
+            (await documents(storage, 'docs.clients')).clients[0] ??
+            (await documents(storage, 'docs.client.save', { name: 'Sandbox customer' })).client
+          const { document } = await documents(
+            storage,
+            'docs.save',
+            {
+              clientId: sample.id,
+              type: 'invoice',
+              status: 'sent',
+              data: {
+                issued: new Date().toISOString().slice(0, 10),
+                client: { name: 'Sandbox customer' },
+                items: [{ description: 'Test consulting', amount: 25 }],
+                payment: { version: 0, stripe: true },
+              },
+            },
+            { stripe: provider },
+          )
+          return json({ id: document.id, url: provider.link(document.id) })
+        }
+        if (action === 'stripe.retainer' || action === 'stripe.stop' || action === 'stripe.customer') {
+          await reauthenticate()
+          if (action === 'stripe.customer')
+            return json({ id: await provider.services.customer(Number(input.clientId)) })
+          return json(
+            action === 'stripe.stop'
+              ? await provider.services.stopRetainer(input.id)
+              : await provider.services.startRetainer(input),
+          )
+        }
+        fail(404, 'Unknown Stripe action.')
       }
       if (action === 'payments.save' || action === 'payments.reveal') await reauthenticate()
       if (action === 'payments.save' && input.settings?.defaults?.stripe && !stripe)
@@ -175,27 +253,53 @@ export function office(
       const handler = new Map([
         ['contact', contact],
         ['docs', documents],
+        ['ledger', ledger],
+        ['terminal', terminal],
+        ['portal', portal],
         ['projects', projects],
       ]).get(action.split('.')[0])
       if (!handler) fail(404, 'Unknown action.')
-      const result = await handler(
-        db,
-        action,
-        input,
-        handler === documents ? { paymentKey, reauthenticate, stripe } : undefined,
-      )
+      const result = await handler(storage, action, input, {
+        paymentKey,
+        reauthenticate,
+        stripe: provider,
+        origin,
+      })
       if (!(result instanceof Response)) return json(result)
-      const bytes = Buffer.from(await result.arrayBuffer())
-      res.writeHead(result.status, Object.fromEntries(result.headers))
-      res.end(bytes)
+      return await respond(result)
     } catch (error) {
       if (res.headersSent) return res.destroy()
-      if ([400, 401, 403, 404, 409, 413, 422, 429].includes(error.status))
+      if (error.type?.startsWith?.('Stripe'))
+        return json(
+          {
+            error:
+              'Stripe could not complete this action. Check permissions, payment status and account setup.',
+          },
+          502,
+        )
+      if ([400, 401, 403, 404, 409, 413, 422, 429, 503].includes(error.status))
         return json({ error: error.message }, error.status)
       console.error('Office request failed', error.name, error.code)
       json({ error: 'Could not complete that request. Check the office service.' }, 500)
     }
   })
+  let working = false
+  server.maintenance = async () => {
+    if (working) return
+    working = true
+    try {
+      await initialized
+      await connection.service?.reconcile()
+      await sendReminders(db, {
+        stripe: connection.service,
+        origin,
+        send: ({ to, subject, text }) => sendMail({ recipient: to, subject, text }),
+      })
+    } finally {
+      working = false
+    }
+  }
+  return server
 }
 
 if (import.meta.main) {
@@ -214,8 +318,11 @@ if (import.meta.main) {
   const keyFile = process.env.ADMIN_PAYMENT_KEY_FILE
   const key = keyFile ? readFileSync(keyFile) : undefined
   if (key && key.length !== 32) throw new Error('The payment key must contain 32 random bytes.')
-  office(db, JSON.parse(readFileSync(file, 'utf8')), origin, key).listen(
-    8787,
-    process.env.ADMIN_BIND || '127.0.0.1',
-  )
+  const sandbox = new DatabaseSync(join(dir, 'stripe-sandbox.sqlite'))
+  const server = office(db, JSON.parse(readFileSync(file, 'utf8')), origin, key, undefined, sandbox)
+  setInterval(
+    () => server.maintenance().catch(() => console.error('Office payment maintenance failed')),
+    15 * 60 * 1000,
+  ).unref()
+  server.listen(8787, process.env.ADMIN_BIND || '127.0.0.1')
 }

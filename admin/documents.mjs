@@ -1,3 +1,5 @@
+import { remaining, rowsFor, recordPayment } from './ledger.mjs'
+import { isCollecting } from './terminal.mjs'
 import QRCode from 'qrcode'
 import { addDays, invoiceTotals } from '../business/lib.mjs'
 import { forRendering, paymentOptions } from './invoice-payments.mjs'
@@ -45,12 +47,12 @@ function document(row) {
 function listClients(db) {
   return db.prepare('SELECT * FROM office_clients ORDER BY name COLLATE NOCASE').all().map(client)
 }
-function invoiceSummary(doc) {
+function invoiceSummary(db, doc) {
   if (doc.type !== 'invoice' || doc.status === 'draft') return doc
   const { data } = doc
-  const { balance, subtotal } = invoiceTotals(data)
+  const { subtotal } = invoiceTotals(data)
   const due = data.due || addDays(data.issued, data.paymentTermsDays ?? data.terms?.paymentTermsDays ?? 0)
-  return { ...doc, due, subtotal, outstanding: doc.status === 'paid' ? 0 : Math.max(0, balance) }
+  return { ...doc, due, subtotal, outstanding: doc.status === 'paid' ? 0 : remaining(db, doc.id) }
 }
 function listDocuments(db) {
   return db
@@ -60,7 +62,7 @@ function listDocuments(db) {
     )
     .all()
     .map(document)
-    .map(invoiceSummary)
+    .map((doc) => invoiceSummary(db, doc))
 }
 function cleanClient(input = {}) {
   const name = String(input.name ?? '').trim()
@@ -354,32 +356,8 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       db.prepare('DELETE FROM office_documents WHERE id=?').run(Number(input.id))
       return { deleted: true }
     }
-    case 'docs.pdf': {
-      const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
-      if (!row) fail('Document not found.')
-      const documentData = parse(row.data)
-      const savedTerms =
-        documentData.terms ??
-        parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
-      if (documentData.payment?.includeBank || documentData.payment?.includeWire) {
-        if (!reauthenticate) fail('Verify your identity to export bank details.')
-        await reauthenticate()
-      }
-      const printable = forRendering(db, paymentKey, documentData, true)
-      if (documentData.payment?.stripe && row.status === 'sent') {
-        if (!stripe) fail('Reconnect Stripe before exporting this invoice.')
-        printable.paymentLink = stripe.link(row.id)
-        printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
-      }
-      const bytes = await pdf(printable, savedTerms)
-      const name = `${row.type}-${row.id}.pdf`
-      return new Response(bytes, {
-        headers: {
-          'content-type': 'application/pdf',
-          'content-disposition': `attachment; filename="${name}"`,
-        },
-      })
-    }
+    case 'docs.pdf':
+      return documentPdf(db, input, { paymentKey, stripe, reauthenticate })
     case 'docs.preview': {
       try {
         const value = cleanDocument(input)
@@ -457,10 +435,17 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       if (row.type !== 'invoice' || row.status !== 'sent') fail('Only sent documents can be marked paid.')
       if (parse(row.data).payment?.stripe && (!stripe || !stripe.canMarkPaid(row.id)))
         fail('Check Stripe before marking paid. A checkout may still be active.')
-      db.prepare("UPDATE office_documents SET status='paid', updated_at=? WHERE id=?").run(
-        now(),
-        Number(input.id),
-      )
+      if (isCollecting(db, row.id)) fail('A reader payment is in progress.')
+      const due = remaining(db, row.id)
+      if (due > 0)
+        recordPayment(db, {
+          documentId: row.id,
+          source: 'manual',
+          reference: 'settled-' + row.id,
+          method: 'Manual',
+          amountCents: due,
+        })
+      else db.prepare("UPDATE office_documents SET status='paid',updated_at=? WHERE id=?").run(now(), row.id)
       return {
         document: document(db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))),
       }
@@ -483,4 +468,59 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
     default:
       fail('Unknown document action.')
   }
+}
+
+export function safePortalPdf(db, id, paymentKey, stripe) {
+  return documentPdf(db, { id }, { paymentKey, stripe, portal: true })
+}
+async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, portal = false }) {
+  const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
+  if (!row) fail('Document not found.')
+  const documentData = parse(row.data)
+  const savedTerms =
+    documentData.terms ??
+    parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
+  if (portal) {
+    if (row.type !== 'invoice' || !['sent', 'paid'].includes(row.status)) fail('Invoice unavailable.')
+    if (documentData.payment)
+      documentData.payment = { ...documentData.payment, includeBank: false, includeWire: false }
+  }
+  if (documentData.payment?.includeBank || documentData.payment?.includeWire) {
+    if (!reauthenticate) fail('Verify your identity to export bank details.')
+    await reauthenticate()
+  }
+  const printable = forRendering(db, paymentKey, documentData, !portal)
+  if (portal) {
+    printable.paymentInstructions = ['Contact Patrick directly for transfer instructions.']
+    delete printable.paymentLink
+  }
+  if (row.type === 'invoice' && row.status !== 'draft') {
+    const { transactions } = rowsFor(db, row.id)
+    const entries = transactions
+      .filter((t) => t.state === 'succeeded' && t.kind === 'payment')
+      .map((t) => ({
+        date: t.createdAt.slice(0, 10),
+        method: portal ? (t.source === 'manual' ? 'Manual' : 'Stripe') : t.method,
+        amount: t.amountCents / 100,
+      }))
+    printable.payments = [...(documentData.payments || []), ...entries]
+    const due = invoiceTotals(printable).balance
+    if (row.status === 'paid' && due > 0)
+      printable.payments.push({ date: row.updated_at.slice(0, 10), method: 'Payment', amount: due / 100 })
+  }
+  if (documentData.payment?.stripe && row.status === 'sent') {
+    if (!stripe && !portal) fail('Reconnect Stripe before exporting this invoice.')
+    if (stripe) {
+      printable.paymentLink = stripe.link(row.id)
+      printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
+    }
+  }
+  const bytes = await pdf(printable, savedTerms)
+  const name = `${row.type}-${row.id}.pdf`
+  return new Response(bytes, {
+    headers: {
+      'content-type': 'application/pdf',
+      'content-disposition': `attachment; filename="${name}"`,
+    },
+  })
 }

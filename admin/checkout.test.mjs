@@ -45,10 +45,11 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
         list: async () => ({ data: [] }),
         create: async (input, options) => {
           assert.ok(options.idempotencyKey)
-          assert.deepEqual(input.payment_method_types.sort(), ['card', 'us_bank_account'])
+          assert.deepEqual(input.payment_method_types.sort(), ['card', 'link', 'us_bank_account'])
           assert.equal(input.line_items[0].price_data.unit_amount, 120055)
           session = {
             id: 'cs_fixture_' + ++created,
+            payment_intent: 'pi_fixture' + created,
             url: 'https://checkout.stripe.com/c/pay/example',
             status: 'open',
             mode: 'payment',

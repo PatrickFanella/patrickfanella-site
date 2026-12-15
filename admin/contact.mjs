@@ -44,7 +44,7 @@ function row(row) {
   return row && { ...row, id: Number(row.id) }
 }
 
-async function sendMail({ recipient, subject, text, replyTo }) {
+export async function sendMail({ recipient, subject, text, replyTo }) {
   const brevo = process.env.BREVO_API_KEY
   const apiKey = brevo || process.env.RESEND_API_KEY
   const sender = configuredEmail(process.env.CONTACT_NOTIFICATION_FROM)

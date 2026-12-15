@@ -406,6 +406,7 @@ export async function renderDocuments(root, api, section, lead, navigate) {
             doc.status === 'paid' ? money(doc.subtotal) : money(doc.outstanding) + ' due ' + doc.due,
           )
         button(row, 'Open', () => edit(doc))
+        if (doc.outstanding > 0) button(row, 'Collect', () => navigate('terminal', { id: doc.id }))
       }
       if (!results.childElementCount) append(results, 'p', 'No matching documents.')
     }
@@ -547,16 +548,25 @@ export async function renderDocuments(root, api, section, lead, navigate) {
         })
     } else {
       for (const field of form.elements) field.disabled = true
-      if (type === 'invoice' && status === 'sent')
+      if (type === 'invoice' && status === 'sent') {
+        button(actions, 'Collect or show QR', () => navigate('terminal', { id }))
+        button(actions, 'Record payment', () => navigate('transactions'))
         button(
           actions,
           'Mark paid',
           async () => {
+            if (
+              !confirm(
+                'Record the entire remaining balance as received outside Stripe? Use Transactions for partial payments.',
+              )
+            )
+              return
             await api('docs.paid', { id })
             await refresh()
           },
           true,
         )
+      }
     }
     if (id) {
       button(actions, 'Duplicate', async () => edit((await api('docs.duplicate', { id })).document))
