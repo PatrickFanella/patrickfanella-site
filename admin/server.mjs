@@ -6,6 +6,8 @@ import { authentication } from './auth.mjs'
 import { contact } from './contact.mjs'
 import { documents } from './documents.mjs'
 import { payments } from './payments.mjs'
+import { stripeConnection } from './stripe-connection.mjs'
+import { checkoutPage } from './checkout-page.mjs'
 import { projects } from './projects.mjs'
 
 const files = new Map()
@@ -13,6 +15,7 @@ for (const name of [
   'index.html',
   'office.css',
   'office.js',
+  'stripe.js',
   'documents.js',
   'payments.js',
   'contact.js',
@@ -40,7 +43,7 @@ const fail = (status, message) => {
   throw Object.assign(new Error(message), { status })
 }
 
-async function readJson(req, limit) {
+async function rawBody(req, limit) {
   let length = 0
   const chunks = []
   for await (const chunk of req) {
@@ -48,8 +51,12 @@ async function readJson(req, limit) {
     if (length > limit) fail(413, 'Request too large.')
     chunks.push(chunk)
   }
+  return Buffer.concat(chunks)
+}
+async function readJson(req, limit) {
+  const raw = await rawBody(req, limit)
   try {
-    const data = JSON.parse(Buffer.concat(chunks).toString())
+    const data = JSON.parse(raw.toString())
     if (data && typeof data === 'object' && !Array.isArray(data)) return data
   } catch {
     /* invalid JSON */
@@ -57,7 +64,13 @@ async function readJson(req, limit) {
   fail(400, 'Expected a JSON object.')
 }
 
-export function office(db, credentials, origin, paymentKey) {
+export function office(
+  db,
+  credentials,
+  origin,
+  paymentKey,
+  connection = stripeConnection(db, paymentKey, origin),
+) {
   const auth = authentication(db, credentials)
   const attempts = new Map()
   function limit(key, max) {
@@ -86,6 +99,27 @@ export function office(db, credentials, origin, paymentKey) {
       if (req.method === 'GET' && file) {
         res.setHeader('Content-Type', types[file.pathname.split('.').pop()])
         return res.end(readFileSync(file))
+      }
+      const stripe = connection.service
+      if (path === '/pay/received' && req.method === 'GET') return checkoutPage(res, null, true)
+      if (path === '/pay/webhook' && req.method === 'POST') {
+        if (!stripe) fail(404, 'Checkout unavailable.')
+        const raw = await rawBody(req, 512 * 1024)
+        await stripe.webhook(raw, req.headers['stripe-signature'])
+        return json({ received: true })
+      }
+      const payment = path.match(/^\/pay\/([A-Za-z0-9_-]{32,128})$/)
+      if (payment) {
+        const id = payment[1]
+        if (req.method === 'GET') return checkoutPage(res, stripe?.describe(id))
+        if (req.method === 'POST' && stripe) {
+          if (req.headers.origin !== origin) fail(403, 'Use the invoice link.')
+          if (!stripe.describe(id)) fail(409, 'Checkout unavailable or already in progress.')
+          limit('pay-' + id, 30)
+          const location = await stripe.checkout(id)
+          if (new URL(location).origin !== 'https://checkout.stripe.com') fail(400, 'Checkout unavailable.')
+          return res.writeHead(303, { Location: location }).end()
+        }
       }
       const inquiry = path === '/contact/inquiry'
       if (req.method !== 'POST' || (!inquiry && path !== '/admin/api')) fail(404, 'Page not found.')
@@ -128,16 +162,28 @@ export function office(db, credentials, origin, paymentKey) {
             'Enter your password and a fresh authenticator code. Wait for the next code if you just signed in.',
           )
       }
+      if (action === 'stripe.info') return json(connection.info())
+      if (action === 'stripe.connect') {
+        await reauthenticate()
+        return json(await connection.connect(input.apiKey))
+      }
       if (action === 'payments.save' || action === 'payments.reveal') await reauthenticate()
+      if (action === 'payments.save' && input.settings?.defaults?.stripe && !stripe)
+        fail(400, 'Connect Stripe before enabling checkout.')
       if (['payments.get', 'payments.save', 'payments.reveal'].includes(action))
-        return json(payments(db, action, input, paymentKey))
+        return json({ ...payments(db, action, input, paymentKey), stripeReady: !!stripe })
       const handler = new Map([
         ['contact', contact],
         ['docs', documents],
         ['projects', projects],
       ]).get(action.split('.')[0])
       if (!handler) fail(404, 'Unknown action.')
-      const result = await handler(db, action, input, { paymentKey, reauthenticate })
+      const result = await handler(
+        db,
+        action,
+        input,
+        handler === documents ? { paymentKey, reauthenticate, stripe } : undefined,
+      )
       if (!(result instanceof Response)) return json(result)
       const bytes = Buffer.from(await result.arrayBuffer())
       res.writeHead(result.status, Object.fromEntries(result.headers))

@@ -34,7 +34,7 @@ async function fixture(t) {
 
 test('private actions require both factors, same origin and a revocable session', async (t) => {
   const { send, password, code } = await fixture(t)
-  for (const action of ['docs.list', 'projects.list', 'contact.list'])
+  for (const action of ['docs.list', 'projects.list', 'contact.list', 'stripe.info', 'stripe.connect'])
     assert.equal((await send(action)).status, 401)
   const input = { password, code: code() }
   assert.equal((await send('login', { ...input, password: 'bad' })).status, 401)
@@ -212,7 +212,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   const download = page.waitForEvent('download')
   await page.getByText('Download PDF').click()
   assert.equal(await (await download).failure(), null)
-  for (const name of ['Projects', 'Clients & terms', 'Documents', 'Inquiries']) {
+  for (const name of ['Projects', 'Clients & terms', 'Documents', 'Inquiries', 'Stripe', 'Payments']) {
     await page.getByRole('link', { name, exact: true }).click()
     await page.locator('#view .panel').first().waitFor()
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name)

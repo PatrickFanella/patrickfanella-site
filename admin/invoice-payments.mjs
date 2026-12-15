@@ -9,16 +9,22 @@ function invalid(message) {
 export function paymentOptions(input) {
   if (!Number.isSafeInteger(input?.version) || input.version < 0) invalid('Choose saved payment settings.')
   const options = { version: input.version }
-  for (const name of ['ach', 'includeBank', 'check', 'online', 'notice']) options[name] = input[name] === true
-  if (!options.ach && !options.check && !options.online) invalid('Choose at least one payment method.')
+  for (const name of ['ach', 'includeBank', 'wire', 'includeWire', 'check', 'online', 'stripe', 'notice'])
+    options[name] = input[name] === true
+  if (!options.ach && !options.wire && !options.check && !options.online && !options.stripe)
+    invalid('Choose at least one payment method.')
   if (options.includeBank && !options.ach) invalid('Select ACH to include bank details.')
+  if (options.includeWire && !options.wire) invalid('Select wire transfer to include wire details.')
+  if (options.online && options.stripe) invalid('Choose either a payment link or Stripe Checkout.')
   return options
 }
 
 export function forRendering(db, key, data, reveal = false) {
   if (data.type !== 'invoice' || !data.payment) return data
   const options = paymentOptions(data.payment)
-  const saved = options.version ? getPaymentVersion(db, key, options.version, reveal && options.includeBank) : {}
+  const saved = options.version
+    ? getPaymentVersion(db, key, options.version, reveal && (options.includeBank || options.includeWire))
+    : {}
   const lines = []
   if (options.ach) {
     if (options.includeBank) {
@@ -34,6 +40,19 @@ export function forRendering(db, key, data, reveal = false) {
   if (options.check)
     lines.push(saved.holder ? 'Make checks payable to ' + saved.holder + '.' : 'Payment by check accepted.')
   if (options.online && !saved.link) invalid('Save an online payment link first.')
+  if (options.wire) {
+    if (options.includeWire) {
+      if (!saved.wireRouting || !saved.wireAccount)
+        invalid('Save wire routing and account numbers before including wire details.')
+      lines.push('Domestic wire transfer to ' + (saved.holder || 'the beneficiary'))
+      if (saved.bank) lines.push(saved.bank)
+      if (saved.beneficiaryAddress) lines.push(saved.beneficiaryAddress)
+      lines.push('Wire routing number  ' + saved.wireRouting)
+      lines.push('Account number  ' + saved.wireAccount)
+      if (saved.swiftBic) lines.push('SWIFT/BIC  ' + saved.swiftBic)
+      if (saved.wireInstructions) lines.push(saved.wireInstructions)
+    } else lines.push('Domestic wire transfer. Please contact me separately for wire instructions.')
+  }
   if (saved.instructions) lines.push(...saved.instructions.split('\n').filter(Boolean))
   if (options.notice)
     lines.push(

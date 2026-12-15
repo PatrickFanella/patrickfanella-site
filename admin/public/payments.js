@@ -4,7 +4,16 @@ const escape = (value) =>
     (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character],
   )
 
-const defaults = { ach: true, check: true, online: false, notice: true, includeBank: false }
+const defaults = {
+  ach: true,
+  wire: false,
+  includeWire: false,
+  check: true,
+  online: false,
+  stripe: false,
+  notice: true,
+  includeBank: false,
+}
 
 function value(form, name) {
   return form.elements.namedItem(name)?.value.trim() || ''
@@ -42,13 +51,20 @@ function paymentSettings(settings = {}) {
       <label>Account holder<input name="holder" autocomplete="organization" value="${escape(settings.holder)}" /></label>
       <label>Bank name<input name="bank" autocomplete="off" value="${escape(settings.bank)}" /></label>
       <label>Account type<select name="accountType"><option value="checking" ${settings.accountType === 'savings' ? '' : 'selected'}>Checking</option><option value="savings" ${settings.accountType === 'savings' ? 'selected' : ''}>Savings</option></select></label>
-      <label>Routing number<input name="routing" inputmode="numeric" autocomplete="off" placeholder="${settings.routing ? 'Saved ' + escape(settings.routing) + ' — leave blank to retain' : '9 digits'}" /></label>
-      <label>Account number<input name="account" inputmode="numeric" autocomplete="off" placeholder="${settings.account ? 'Saved ' + escape(settings.account) + ' — leave blank to retain' : 'Enter account number'}" /></label>
+      <label>ACH routing number<input name="routing" inputmode="numeric" autocomplete="off" placeholder="${settings.routing ? 'Saved ' + escape(settings.routing) + ' — leave blank to retain' : '9 digits'}" /></label>
+      <label>ACH account number<input name="account" inputmode="numeric" autocomplete="off" placeholder="${settings.account ? 'Saved ' + escape(settings.account) + ' — leave blank to retain' : 'Enter account number'}" /></label>
     </div><p><button type="button" class="secondary" data-reveal ${settings.configured ? '' : 'disabled'}>Reveal bank details</button></p><pre class="payment-reveal" hidden aria-live="polite"></pre></fieldset>
     <fieldset><legend>Defaults for new invoices</legend><div class="grid">
-      ${option('ach', 'Offer ACH bank transfer')}${option('check', 'Offer check payment')}${option('online', 'Offer online payment link')}${option('notice', 'Include fraud-prevention notice')}${option('includeBank', 'Include full bank details in invoice PDFs')}
+      ${option('ach', 'Offer ACH bank transfer')}${option('wire', 'Offer domestic wire transfer')}${option('check', 'Offer check payment')}${option('online', 'Offer an external payment link')}${option('stripe', 'Offer Stripe Checkout')}${option('notice', 'Include fraud-prevention notice')}${option('includeBank', 'Include full bank details in invoice PDFs')}${option('includeWire', 'Include wire details in invoice PDFs')}
       <label>Online payment link<input name="link" type="url" placeholder="https://…" value="${escape(settings.link)}" /></label>
-    </div><p class="muted">Turning on full bank details selects them on every new invoice. Each invoice keeps its settings until you update the draft. An included account number is exported in an unencrypted PDF. Do not put bank numbers in the instructions.</p></fieldset>
+    </div><p class="muted">Turning on bank or wire details selects them on every new invoice. Each invoice keeps its settings until you update the draft. Included routing and account numbers are exported in an unencrypted PDF. Do not put bank numbers in the instructions.</p></fieldset>
+    <fieldset><legend>Wire transfer details</legend><div class="grid">
+      <label>Domestic wire routing number<input name="wireRouting" inputmode="numeric" autocomplete="off" placeholder="${settings.wireRouting ? 'Saved ' + escape(settings.wireRouting) + ' — leave blank to retain' : '9 digits'}" /></label>
+      <label>Beneficiary account number<input name="wireAccount" autocomplete="off" placeholder="${settings.wireAccount ? 'Saved ' + escape(settings.wireAccount) + ' — leave blank to retain' : 'Enter account number'}" /></label>
+      <label>Beneficiary address<textarea name="beneficiaryAddress" placeholder="Use the bank-approved beneficiary address when required.">${escape(settings.beneficiaryAddress)}</textarea></label>
+      <label>SWIFT/BIC for international wires<input name="swiftBic" autocomplete="off" maxlength="11" value="${escape(settings.swiftBic)}" /></label>
+      <label>Wire instructions<textarea name="wireInstructions" placeholder="Optional reference or bank-approved wire instructions. Do not include routing or account numbers.">${escape(settings.wireInstructions)}</textarea></label>
+    </div><p class="muted">Use a domestic wire routing number only if your bank supplies one. The ACH and wire routing numbers can differ.</p></fieldset>
     <label>General payment instructions<textarea name="instructions" placeholder="Payment reference, remittance address, or other client-facing instructions. Do not include bank numbers.">${escape(settings.instructions)}</textarea></label>
     <p class="row"><button>Save payment settings</button><span role="status"></span></p></form>`
 }
@@ -60,6 +76,11 @@ function collect(form) {
     accountType: value(form, 'accountType'),
     routing: value(form, 'routing'),
     account: value(form, 'account'),
+    wireRouting: value(form, 'wireRouting'),
+    wireAccount: value(form, 'wireAccount'),
+    beneficiaryAddress: value(form, 'beneficiaryAddress'),
+    swiftBic: value(form, 'swiftBic'),
+    wireInstructions: value(form, 'wireInstructions'),
     link: value(form, 'link'),
     instructions: value(form, 'instructions'),
     defaults: Object.fromEntries(
@@ -72,10 +93,28 @@ export async function renderPayments(root, api) {
   let state = await api('payments.get')
   const draw = (message = '') => {
     root.innerHTML = state.available
-      ? paymentSettings({ ...state.settings, configured: Boolean(state.settings.account) })
+      ? paymentSettings({
+          ...state.settings,
+          configured: Boolean(state.settings.account || state.settings.wireAccount),
+        })
       : '<section class="panel"><h1>Payment settings</h1><p>Payment encryption is not configured for this office yet.</p></section>'
     if (!state.available) return
     const form = root.querySelector('form')
+    const stripe = form.elements.namedItem('defaults.stripe')
+    const online = form.elements.namedItem('defaults.online')
+    stripe.disabled = !state.stripeReady
+    if (!state.stripeReady) {
+      const setup = document.createElement('a')
+      setup.href = '#stripe'
+      setup.textContent = 'Connect Stripe first'
+      stripe.parentElement.after(setup)
+    }
+    stripe.onchange = () => {
+      if (stripe.checked) online.checked = false
+    }
+    online.onchange = () => {
+      if (online.checked) stripe.checked = false
+    }
     const status = form.querySelector('[role=status]')
     status.textContent = message
     form.onsubmit = async (event) => {
@@ -109,7 +148,7 @@ export async function renderPayments(root, api) {
       const confirmation = await requestVerification({
         title: 'Reveal bank details',
         message:
-          'Confirm with your password and a fresh authenticator code to show both numbers for 30 seconds.',
+          'Confirm with your password and a fresh authenticator code to show the saved numbers for 30 seconds.',
       })
       if (!confirmation) return
       busy = true
@@ -117,7 +156,15 @@ export async function renderPayments(root, api) {
         const revealed = await api('payments.reveal', confirmation)
         if (!form.isConnected || document.hidden) return
         revealButton.textContent = 'Hide bank details'
-        output.textContent = `Routing number: ${revealed.settings.routing}\nAccount number: ${revealed.settings.account}`
+        const { routing, account, wireRouting, wireAccount } = revealed.settings
+        output.textContent = [
+          account && 'ACH routing number: ' + routing,
+          account && 'ACH account: ' + account,
+          wireAccount && 'Wire routing number: ' + wireRouting,
+          wireAccount && 'Wire account: ' + wireAccount,
+        ]
+          .filter(Boolean)
+          .join('\n')
         output.hidden = false
         status.textContent = 'Bank numbers will hide after 30 seconds.'
         clearReveal = () => {

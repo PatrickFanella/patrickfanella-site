@@ -1,3 +1,4 @@
+import QRCode from 'qrcode'
 import { addDays, invoiceTotals } from '../business/lib.mjs'
 import { forRendering, paymentOptions } from './invoice-payments.mjs'
 import { chromium } from '@playwright/test'
@@ -118,6 +119,7 @@ function cleanDocument(input = {}) {
     delete data.paymentInstructions
   }
   delete data.paymentLink
+  delete data.checkoutQR
   return {
     type,
     clientId: input.clientId ? Number(input.clientId) : null,
@@ -231,12 +233,17 @@ async function defaultTerms() {
  * Private document-office RPC handler. `db` is a node:sqlite DatabaseSync.
  * Return values are JSON-safe except `docs.pdf`, which returns a PDF Response.
  */
-export async function documents(db, action, input = {}, { paymentKey, reauthenticate } = {}) {
+export async function documents(db, action, input = {}, { paymentKey, reauthenticate, stripe } = {}) {
   migrate(db)
   if (!String(action).startsWith('docs.')) fail('Unknown document action.')
   switch (action) {
     case 'docs.list':
-      return { documents: listDocuments(db), clients: listClients(db) }
+      return {
+        documents: listDocuments(db).map((doc) =>
+          doc.data.payment?.stripe ? { ...doc, stripeStatus: stripe?.status(doc.id) } : doc,
+        ),
+        clients: listClients(db),
+      }
     case 'docs.get': {
       const row = db.prepare('SELECT * FROM office_documents WHERE id = ?').get(Number(input.id))
       if (!row) fail('Document not found.')
@@ -245,6 +252,17 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
     case 'docs.save': {
       if (input.status === 'paid') fail('Mark a sent invoice paid from its saved copy.')
       const value = cleanDocument(input)
+      if (value.data.payment?.stripe && value.status === 'sent') {
+        if (!stripe) fail('Connect Stripe before sending this invoice.')
+        let balance
+        try {
+          balance = invoiceTotals(value.data).balance
+        } catch {
+          fail('Check the invoice amounts.')
+        }
+        if (!Number.isSafeInteger(balance) || balance < 50 || balance > 99999999)
+          fail('Stripe requires a balance between $0.50 and $999,999.99.')
+      }
       const printable = forRendering(db, paymentKey, value.data)
       const autoNumber = numberedTypes.has(value.type) && !String(value.data.number ?? '').trim()
       if (autoNumber) value.data.number = 'Draft'
@@ -308,7 +326,10 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       delete copied.terms
       if (original.type === 'invoice') {
         copied.applyLateFee = false
-        if (copied.payment) copied.payment.includeBank = false
+        if (copied.payment) {
+          copied.payment.includeBank = false
+          copied.payment.includeWire = false
+        }
         delete copied.payments
         delete copied.period
         delete copied.due
@@ -340,11 +361,17 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       const savedTerms =
         documentData.terms ??
         parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
-      if (documentData.payment?.includeBank) {
+      if (documentData.payment?.includeBank || documentData.payment?.includeWire) {
         if (!reauthenticate) fail('Verify your identity to export bank details.')
         await reauthenticate()
       }
-      const bytes = await pdf(forRendering(db, paymentKey, documentData, true), savedTerms)
+      const printable = forRendering(db, paymentKey, documentData, true)
+      if (documentData.payment?.stripe && row.status === 'sent') {
+        if (!stripe) fail('Reconnect Stripe before exporting this invoice.')
+        printable.paymentLink = stripe.link(row.id)
+        printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
+      }
+      const bytes = await pdf(printable, savedTerms)
       const name = `${row.type}-${row.id}.pdf`
       return new Response(bytes, {
         headers: {
@@ -428,6 +455,8 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
       if (!row) fail('Document not found.')
       if (row.type !== 'invoice' || row.status !== 'sent') fail('Only sent documents can be marked paid.')
+      if (parse(row.data).payment?.stripe && (!stripe || !stripe.canMarkPaid(row.id)))
+        fail('Check Stripe before marking paid. A checkout may still be active.')
       db.prepare("UPDATE office_documents SET status='paid', updated_at=? WHERE id=?").run(
         now(),
         Number(input.id),

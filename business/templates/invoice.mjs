@@ -43,9 +43,10 @@ export function invoice(data, ctx) {
   ${settled ? html`<p class="stamp">Paid in full</p>` : ''}
 </div>
 ${settled ? '' : html`<section class="pay">
+  ${data.checkoutQR && /^data:image\/png;base64,/.test(data.checkoutQR) ? html`<img src="${data.checkoutQR}" width="100" height="100" style="float:right" alt="Scan to pay invoice">` : ''}
   <p class="label">How to pay</p>
   ${(data.paymentInstructions ?? t.paymentInstructions).map((/** @type {string} */ line) => html`<p>${line}</p>`)}
-  ${data.paymentLink && /^https:\/\//i.test(data.paymentLink) ? html`<p><a href="${data.paymentLink}">Pay online</a> · ${data.paymentLink}</p>` : ''}
+  ${data.paymentLink && /^https:\/\//i.test(data.paymentLink) ? html`<p><a href="${data.paymentLink}">Pay online${data.checkoutQR ? ' with Stripe' : ''}</a>${data.checkoutQR ? ' · Scan the QR code or click the link.' : ' · ' + data.paymentLink}</p>` : ''}
   <p>Please put invoice ${data.number} on the payment.${data.agreement ? ` This invoice is issued under our services agreement dated ${longDate(data.agreement)}.` : ''}${data.applyLateFee === true ? ` A balance unpaid after its due date accrues ${lateFeePercentPerMonth}% a month.` : ''}</p>
 </section>`}
 ${data.notes ? html`<p class="label">Notes</p><p>${data.notes}</p>` : ''}
@@ -58,7 +59,7 @@ table { margin-top: 16pt; }
 .totals .due { margin-top: 6pt; padding-top: 6pt; border-top: 1pt solid #0e1422; }
 .totals .amount { font: 900 24pt/1 Display, sans-serif; }
 .stamp { justify-content: flex-end !important; margin-top: 6pt !important; font: 800 11pt/1 Display, sans-serif; text-transform: uppercase; letter-spacing: .08em; color: #ca5148; }
-.pay { max-width: 5.5in; overflow-wrap: anywhere; break-inside: avoid; }
+.pay { display: flow-root; max-width: 5.5in; overflow-wrap: anywhere; break-inside: avoid; }
 .pay p { margin: 0 0 4pt; }
 .thanks { margin-top: 18pt; font: 800 12pt/1 Display, sans-serif; text-transform: uppercase; letter-spacing: .03em; }
 </style>`
