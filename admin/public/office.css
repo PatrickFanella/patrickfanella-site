@@ -21,10 +21,19 @@
   font:
     17px/1.45 Hanken,
     sans-serif;
-  color: #0e1422;
-  background: #f8f7f2;
-  --line: #c4c6c7;
-  --accent: #1946ac;
+  /* Dark palette from src/styles/site.css. The office defaults to dark on every device. */
+  color-scheme: dark;
+  --ground: #10131e;
+  --raise-solid: #121827;
+  --text: #f4f0e8;
+  --dim: #c2c5d0;
+  --line: rgb(243 239 230 / 0.16);
+  --cobalt: #7ea4ff;
+  --orange: #ff9150;
+  --gold: #ffcf4d;
+  color: var(--text);
+  background: var(--ground);
+  accent-color: var(--cobalt);
 }
 body {
   margin: auto;
@@ -41,7 +50,7 @@ nav,
   gap: 0.8rem;
 }
 header {
-  border-bottom: 3px solid;
+  border-bottom: 3px solid var(--cobalt);
   padding-bottom: 0.8rem;
 }
 header strong,
@@ -55,6 +64,7 @@ h2 {
 }
 header span,
 .status {
+  color: var(--orange);
   font: 700 0.76rem monospace;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -76,15 +86,15 @@ nav a {
 }
 nav a[aria-current],
 nav a:hover {
-  color: var(--accent);
+  color: var(--cobalt);
   border-color: currentColor;
 }
 a {
-  color: var(--accent);
+  color: var(--cobalt);
 }
 .panel,
 #login {
-  background: white;
+  background: var(--raise-solid);
   padding: clamp(0.9rem, 2vw, 2rem);
   border: 1px solid var(--line);
   margin-bottom: 1rem;
@@ -125,10 +135,10 @@ textarea {
   font: inherit;
   font-size: 1rem;
   min-height: 44px;
-  border: 1px solid #767d89;
+  border: 1px solid rgb(194 197 208 / 0.6);
   padding: 0.55rem 0.75rem;
   color: inherit;
-  background: white;
+  background: var(--ground);
   max-width: 100%;
 }
 input:not([type='checkbox'], [type='radio']),
@@ -149,35 +159,42 @@ input:is([type='checkbox'], [type='radio']) {
   height: 1.2rem;
   vertical-align: middle;
 }
-button {
-  background: #0e1422;
-  color: white;
+input::placeholder,
+textarea::placeholder {
+  color: var(--dim);
+}
+button,
+input::file-selector-button {
+  background: var(--cobalt);
+  color: var(--ground);
   font-weight: 700;
-  border-color: #0e1422;
+  border-color: var(--cobalt);
   cursor: pointer;
 }
 button.secondary {
-  background: white;
-  color: #0e1422;
+  background: transparent;
+  color: var(--cobalt);
 }
-button:hover {
-  background: var(--accent);
-  color: white;
+button:enabled:hover,
+input::file-selector-button:hover {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--ground);
 }
 button:disabled {
   opacity: 0.55;
   cursor: wait;
 }
 :focus-visible {
-  outline: 3px solid #255eef;
+  outline: 3px solid var(--gold);
   outline-offset: 3px;
 }
 [role='alert'] {
   position: sticky;
   top: 0.5rem;
   z-index: 5;
-  background: #ffe7dc;
-  color: #822008;
+  background: var(--raise-solid);
+  color: var(--orange);
   padding: 1rem;
   border-left: 4px solid;
 }
@@ -193,7 +210,7 @@ button:disabled {
 }
 .muted,
 small {
-  color: #48546a;
+  color: var(--dim);
 }
 iframe,
 img {
@@ -229,6 +246,7 @@ fieldset {
   top: 0;
 }
 .preview iframe {
+  color-scheme: light;
   background: white;
   width: 100%;
   height: 72vh;

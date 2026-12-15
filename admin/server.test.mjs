@@ -77,7 +77,13 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
       body: Buffer.from(await response.arrayBuffer()),
     })
   })
+  await page.emulateMedia({ colorScheme: 'light' })
   await page.goto(origin + '/admin/')
+  assert.equal(
+    await page.locator('html').evaluate((el) => getComputedStyle(el).backgroundColor),
+    'rgb(16, 19, 30)',
+  )
+  assert.equal(await page.getByLabel('Password').evaluate((el) => getComputedStyle(el).colorScheme), 'dark')
   await page.evaluate(() =>
     fetch('/contact/inquiry', {
       method: 'POST',
@@ -111,6 +117,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   }))
     await page.locator('[name="' + name + '"]').fill(value)
   await page.frameLocator('iframe').getByText('Example consulting', { exact: true }).first().waitFor()
+  assert.equal(await page.locator('iframe').evaluate((el) => getComputedStyle(el).colorScheme), 'light')
   await page.getByText('Save draft').click()
   const download = page.waitForEvent('download')
   await page.getByText('Download PDF').click()
