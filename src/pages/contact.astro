@@ -1,5 +1,6 @@
 ---
 import { recruitingEmail } from '../content/contact'
+import consulting from '../content/consulting.json'
 import resume from '../content/resume.json'
 import { catalog } from '../content/projects.mjs'
 import ContentPage from '../layouts/ContentPage.astro'
@@ -17,7 +18,7 @@ const aiServices = [
   { name: 'Assistant access to your systems', body: 'MCP servers and APIs that let assistants read and change your data within set limits, with a dry run before any bulk change.' },
   { name: 'AI consultation', body: 'Advice before you build: which tasks suit a model, which model to use, what each request will cost, how you will check the answers and where your customers’ data goes. You get written findings, and a small prototype when that answers the question faster. I also review AI features that are wrong too often, slow or costly, and set up coding agents for teams.' },
 ]
-const hourly = { min: 100, max: 125 }
+const hourly = consulting.hourly
 const rate = `$${hourly.min}–${hourly.max} an hour`
 const seo = { service: { name: 'Backend, full-stack and AI integration consulting', services: [...services, ...aiServices].map(service => service.name), hourly } }
 ---

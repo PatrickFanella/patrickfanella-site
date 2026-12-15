@@ -58,6 +58,80 @@ test('invoice sequence does not reuse a deleted number', async () => {
   assert.match(second.document.data.number, /-002$/)
 })
 
+test('document numbers are unique per type and invoice year', async () => {
+  const db = create()
+  await documents(db, 'docs.save', { type: 'invoice', data: { ...invoice, issued: '2026-12-31' } })
+  const nextYear = await documents(db, 'docs.save', {
+    type: 'invoice',
+    data: { ...invoice, issued: '2027-01-01' },
+  })
+  assert.equal(nextYear.document.data.number, '2027-001')
+  await assert.rejects(
+    documents(db, 'docs.save', {
+      type: 'invoice',
+      data: { ...invoice, issued: '2027-01-02', number: '2027-001' },
+    }),
+    /already in use/,
+  )
+  const sow = await documents(db, 'docs.save', {
+    type: 'sow',
+    data: { ...invoice, date: '2027-01-02', agreement: '2027-01-01', project: 'Test' },
+  })
+  assert.equal(sow.document.data.number, 'SOW-2027-001')
+})
+
+test('manual document numbers advance their counter without accepting unsafe sequences', async () => {
+  const db = create()
+  await documents(db, 'docs.save', { type: 'invoice', data: { ...invoice, issued: '2027-01-01' } })
+  await documents(db, 'docs.save', {
+    type: 'invoice',
+    data: { ...invoice, issued: '2027-01-02', number: '2027-010' },
+  })
+  const automatic = await documents(db, 'docs.save', {
+    type: 'invoice',
+    data: { ...invoice, issued: '2027-01-03' },
+  })
+  assert.equal(automatic.document.data.number, '2027-011')
+  await assert.rejects(
+    documents(db, 'docs.save', {
+      type: 'invoice',
+      data: { ...invoice, issued: '2027-01-04', number: '2027-9999999' },
+    }),
+    /sequence from 001/,
+  )
+})
+
+test('numbered document previews label drafts and invoice duplicates reset billing details', async () => {
+  const db = create()
+  const preview = await documents(db, 'docs.preview', {
+    type: 'sow',
+    data: {
+      date: '2027-01-02',
+      agreement: '2027-01-01',
+      client: { name: 'A Client' },
+      project: 'Test',
+      deliverables: [],
+      fees: { kind: 'fixed', price: 100, schedule: [{ label: 'On signing', percent: 100 }] },
+    },
+  })
+  assert.doesNotMatch(preview.html, /needs a number/i)
+  const saved = await documents(db, 'docs.save', {
+    type: 'invoice',
+    data: {
+      ...invoice,
+      payments: [{ date: '2027-01-03', amount: 100 }],
+      period: { from: '2027-01-01', to: '2027-01-02' },
+      due: '2027-01-10',
+    },
+  })
+  const copy = await documents(db, 'docs.duplicate', { id: saved.document.id })
+  assert.equal(copy.document.data.payments, undefined)
+  assert.equal(copy.document.data.period, undefined)
+  assert.equal(copy.document.data.due, undefined)
+  assert.equal(copy.document.data.issued, new Date().toISOString().slice(0, 10))
+  assert.match(copy.document.data.number, new RegExp(`^${new Date().getUTCFullYear()}-\\d{3,6}$`))
+})
+
 test('preview renders branded document HTML and retains inquiry lead fields', async () => {
   const db = create()
   const result = await documents(db, 'docs.preview', {
@@ -88,4 +162,50 @@ test('all five document types and both SOW fee structures print branded PDFs', a
       '%PDF-',
     )
   }
+})
+
+test('existing clients survive profile migration, edits, and clearing defaults', async () => {
+  const db = create()
+  db.exec(`CREATE TABLE office_clients (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, attention TEXT,
+    address TEXT NOT NULL DEFAULT '[]', notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+  );
+  INSERT INTO office_clients (name,notes,created_at,updated_at) VALUES ('Studio','Private note','2026','2026');`)
+  const [old] = (await documents(db, 'docs.clients')).clients
+  assert.deepEqual(old.profile, {})
+  const profile = {
+    fixedFee: 3200,
+    agreement: '2026-05-15',
+    paymentTermsDays: 0,
+    billingEmail: 'studio@example.test',
+  }
+  await documents(db, 'docs.client.save', { ...old, profile })
+  const [saved] = (await documents(db, 'docs.clients')).clients
+  assert.equal(saved.notes, old.notes)
+  assert.deepEqual(saved.profile, profile)
+  await assert.rejects(
+    documents(db, 'docs.client.save', { ...saved, profile: { ...profile, hourlyRate: 100 } }),
+    /fixed fee or an hourly rate/,
+  )
+  const cleared = await documents(db, 'docs.client.save', { ...saved, profile: {} })
+  assert.deepEqual(cleared.client.profile, {})
+})
+
+test('invalid sent invoices keep the next number available and paid invoices clear outstanding balances', async () => {
+  const db = create()
+  await assert.rejects(
+    documents(db, 'docs.save', { type: 'invoice', status: 'sent', data: { issued: invoice.issued } }),
+  )
+  const { document: saved } = await documents(db, 'docs.save', {
+    type: 'invoice',
+    status: 'sent',
+    data: { ...invoice, paymentTermsDays: 30 },
+  })
+  assert.equal(saved.data.number, '2027-001')
+  const [sent] = (await documents(db, 'docs.list')).documents
+  assert.equal(sent.outstanding, 20000)
+  assert.equal(sent.due, '2027-01-31')
+  await documents(db, 'docs.paid', { id: saved.id })
+  assert.equal((await documents(db, 'docs.list')).documents[0].outstanding, 0)
 })

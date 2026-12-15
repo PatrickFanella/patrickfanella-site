@@ -5,14 +5,19 @@ import { addDays, cents, clientBlock, html, invoiceTotals, longDate, money, need
 export function invoice(data, ctx) {
   need(data, ['number', 'issued', 'client.name', 'items'])
   const t = ctx.terms
-  const due = data.due ?? addDays(data.issued, t.paymentTermsDays)
+  const paymentTermsDays = t.paymentTermsDays
+  if (!Number.isInteger(paymentTermsDays) || paymentTermsDays < 0) throw new Error('invoice: paymentTermsDays must be a whole number of days')
+  const lateFeePercentPerMonth = data.lateFeePercentPerMonth ?? t.lateFeePercentPerMonth
+  if (data.applyLateFee === true && (!Number.isFinite(lateFeePercentPerMonth) || lateFeePercentPerMonth <= 0))
+    throw new Error('invoice: lateFeePercentPerMonth must be greater than zero when late fees apply')
+  const due = data.due ?? addDays(data.issued, paymentTermsDays)
   const { lines, subtotal, paid, balance } = invoiceTotals(data)
   const settled = balance <= 0
   const facts = [
     ['Invoice', data.number],
     ['Issued', longDate(data.issued)],
     ['Due', settled ? 'Paid' : longDate(due)],
-    data.due ? null : ['Terms', `Net ${t.paymentTermsDays}`],
+    data.due ? null : ['Terms', `Net ${paymentTermsDays}`],
     data.period ? ['Period', `${longDate(data.period.from)} to ${longDate(data.period.to)}`] : null,
     data.reference ? ['For', data.reference] : null,
     data.purchaseOrder ? ['PO', data.purchaseOrder] : null,
@@ -40,7 +45,7 @@ export function invoice(data, ctx) {
 ${settled ? '' : html`<section class="pay">
   <p class="label">How to pay</p>
   ${(data.paymentInstructions ?? t.paymentInstructions).map((/** @type {string} */ line) => html`<p>${line}</p>`)}
-  <p>Please put invoice ${data.number} on the payment.${data.agreement ? ` Under our services agreement of ${longDate(data.agreement)}, a balance unpaid after its due date accrues ${t.lateFeePercentPerMonth}% a month.` : ''}</p>
+  <p>Please put invoice ${data.number} on the payment.${data.agreement ? ` This invoice is issued under our services agreement dated ${longDate(data.agreement)}.` : ''}${data.applyLateFee === true ? ` A balance unpaid after its due date accrues ${lateFeePercentPerMonth}% a month.` : ''}</p>
 </section>`}
 ${data.notes ? html`<p class="label">Notes</p><p>${data.notes}</p>` : ''}
 <p class="thanks">Thank you.</p>

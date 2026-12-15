@@ -1,8 +1,11 @@
+import { addDays, invoiceTotals } from '../business/lib.mjs'
 import { chromium } from '@playwright/test'
 import { footerFor, loadContext, renderHtml } from '../business/documents.mjs'
 
 const types = new Set(['invoice', 'proposal', 'agreement', 'sow', 'nda'])
 const statuses = new Set(['draft', 'sent', 'paid'])
+const numberedTypes = new Set(['invoice', 'sow'])
+const maxDocumentSequence = 999999
 const now = () => new Date().toISOString()
 const parse = (value) => (value ? JSON.parse(value) : {})
 const fail = (message) => {
@@ -27,16 +30,25 @@ function migrate(db) {
     CREATE TABLE IF NOT EXISTS office_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS office_counters (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
   `)
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('office_clients') WHERE name='profile'").get())
+    db.exec("ALTER TABLE office_clients ADD COLUMN profile TEXT NOT NULL DEFAULT '{}'")
 }
 
 function client(row) {
-  return { ...row, address: parse(row.address) }
+  return { ...row, address: parse(row.address), profile: parse(row.profile) }
 }
 function document(row) {
   return { ...row, data: parse(row.data) }
 }
 function listClients(db) {
   return db.prepare('SELECT * FROM office_clients ORDER BY name COLLATE NOCASE').all().map(client)
+}
+function invoiceSummary(doc) {
+  if (doc.type !== 'invoice' || doc.status === 'draft') return doc
+  const { data } = doc
+  const { balance, subtotal } = invoiceTotals(data)
+  const due = data.due || addDays(data.issued, data.paymentTermsDays ?? data.terms?.paymentTermsDays ?? 0)
+  return { ...doc, due, subtotal, outstanding: doc.status === 'paid' ? 0 : Math.max(0, balance) }
 }
 function listDocuments(db) {
   return db
@@ -46,10 +58,37 @@ function listDocuments(db) {
     )
     .all()
     .map(document)
+    .map(invoiceSummary)
 }
 function cleanClient(input = {}) {
   const name = String(input.name ?? '').trim()
   if (!name) fail('Client name is required.')
+  const profile = {}
+  const source = input.profile || {}
+  for (const key of [
+    'entity',
+    'signerName',
+    'signerTitle',
+    'signerEmail',
+    'billingEmail',
+    'billingContact',
+    'project',
+    'purchaseOrder',
+    'agreement',
+  ]) {
+    const value = String(source[key] ?? '').trim()
+    if (value) profile[key] = value
+  }
+  for (const key of ['paymentTermsDays', 'hourlyRate', 'fixedFee']) {
+    const value = source[key]
+    if (value == null || value === '') continue
+    if (!Number.isFinite(value) || value < 0) fail('Enter a nonnegative rate or payment term.')
+    profile[key] = value
+  }
+  if (profile.paymentTermsDays != null && !Number.isSafeInteger(profile.paymentTermsDays))
+    fail('Enter whole days for payment terms.')
+  if (profile.hourlyRate != null && profile.fixedFee != null)
+    fail('Choose a fixed fee or an hourly rate for this project.')
   const address = Array.isArray(input.address)
     ? input.address
         .map(String)
@@ -65,16 +104,13 @@ function cleanClient(input = {}) {
     attention: String(input.attention ?? '').trim(),
     address,
     notes: String(input.notes ?? '').trim(),
+    profile: JSON.stringify(profile),
   }
 }
 function cleanDocument(input = {}) {
   const type = String(input.type ?? '').trim()
   if (!types.has(type)) fail('Choose a document type.')
   const data = { ...(input.data && typeof input.data === 'object' ? input.data : {}), type }
-  if (type === 'invoice' && !String(data.number ?? '').trim()) {
-    const year = new Date().getUTCFullYear()
-    data.number = `${year}-${String(Number(input.invoiceSequence ?? 0)).padStart(3, '0')}`
-  }
   return {
     type,
     clientId: input.clientId ? Number(input.clientId) : null,
@@ -82,18 +118,76 @@ function cleanDocument(input = {}) {
     data,
   }
 }
-function nextInvoiceSequence(db) {
-  const year = new Date().getUTCFullYear()
-  const used = db.prepare(
-    "SELECT id FROM office_documents WHERE type='invoice' AND json_extract(data,'$.number')=?",
+function documentYear(type, data = {}) {
+  const value = type === 'invoice' ? data.issued : data.date
+  const match = /^([0-9]{4})-[0-9]{2}-[0-9]{2}$/.exec(String(value ?? ''))
+  return match ? match[1] : String(new Date().getUTCFullYear())
+}
+function documentNumber(type, year, sequence) {
+  const serial = String(sequence).padStart(3, '0')
+  return type === 'invoice' ? `${year}-${serial}` : `SOW-${year}-${serial}`
+}
+function numberParts(type, number) {
+  const match = new RegExp(`^${type === 'invoice' ? '' : 'SOW-'}(\\d{4})-(\\d+)$`).exec(String(number ?? ''))
+  if (!match) return null
+  const sequence = Number(match[2])
+  if (!Number.isSafeInteger(sequence) || sequence < 1 || sequence > maxDocumentSequence)
+    fail(
+      `Use a ${type === 'invoice' ? 'invoice' : 'statement of work'} sequence from 001 to ${maxDocumentSequence}.`,
+    )
+  return { year: match[1], sequence }
+}
+function counterKey(db, type, year) {
+  const key = `document:${type}:${year}`
+  if (db.prepare('SELECT 1 FROM office_counters WHERE key=?').get(key)) return key
+  let recorded = 0
+  const numbers = db.prepare(
+    "SELECT json_extract(data,'$.number') AS number FROM office_documents WHERE type=?",
   )
-  db.prepare("INSERT INTO office_counters(key,value) VALUES('invoice',0) ON CONFLICT(key) DO NOTHING").run()
-  const next = db.prepare("UPDATE office_counters SET value=value+1 WHERE key='invoice' RETURNING value")
-  let sequence
-  do {
-    sequence = next.get().value
-  } while (used.get(year + '-' + String(sequence).padStart(3, '0')))
-  return sequence
+  for (const row of numbers.iterate(type)) {
+    try {
+      const parts = numberParts(type, row.number)
+      if (parts?.year === year) recorded = Math.max(recorded, parts.sequence)
+    } catch {
+      // Ignore historic nonstandard numbers when seeding a new counter.
+    }
+  }
+  // The first version stored all invoice sequences under this key. Preserve that
+  // history for this year's invoices while moving to per-year counters.
+  const legacy =
+    type === 'invoice' && year === String(new Date().getUTCFullYear())
+      ? Number(db.prepare("SELECT value FROM office_counters WHERE key='invoice'").get()?.value ?? 0)
+      : 0
+  db.prepare('INSERT INTO office_counters(key,value) VALUES(?,?) ON CONFLICT(key) DO NOTHING').run(
+    key,
+    Math.max(recorded, legacy),
+  )
+  return key
+}
+function nextDocumentNumber(db, type, data = {}) {
+  const year = documentYear(type, data)
+  const key = counterKey(db, type, year)
+  const next = db
+    .prepare('UPDATE office_counters SET value=value+1 WHERE key=? AND value < ? RETURNING value')
+    .get(key, maxDocumentSequence)
+  if (!next) fail('No more automatic numbers are available for this year.')
+  return documentNumber(type, year, next.value)
+}
+function recordManualNumber(db, type, number) {
+  if (!numberedTypes.has(type)) return
+  const parts = numberParts(type, number)
+  if (!parts) return
+  const key = counterKey(db, type, parts.year)
+  db.prepare('UPDATE office_counters SET value=MAX(value,?) WHERE key=?').run(parts.sequence, key)
+}
+function assertUniqueNumber(db, type, number, id = 0) {
+  if (!numberedTypes.has(type)) return
+  if (
+    db
+      .prepare("SELECT id FROM office_documents WHERE type=? AND json_extract(data,'$.number')=? AND id!=?")
+      .get(type, number, id)
+  )
+    fail(`This ${type === 'invoice' ? 'invoice' : 'statement of work'} number is already in use.`)
 }
 
 async function pdf(data, savedTerms = {}) {
@@ -143,13 +237,14 @@ export async function documents(db, action, input = {}) {
     }
     case 'docs.save': {
       if (input.status === 'paid') fail('Mark a sent invoice paid from its saved copy.')
-      const invoiceSequence =
-        input.type === 'invoice' && !String(input.data?.number ?? '').trim() ? nextInvoiceSequence(db) : 0
-      const value = cleanDocument({ ...input, invoiceSequence })
-      if (value.status === 'sent' && !value.data.terms)
+      const value = cleanDocument(input)
+      const autoNumber = numberedTypes.has(value.type) && !String(value.data.number ?? '').trim()
+      if (autoNumber) value.data.number = 'Draft'
+      if (value.status === 'sent')
         value.data.terms = {
           ...(await defaultTerms()),
           ...parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value),
+          ...value.data.terms,
         }
       if (value.status === 'sent') {
         const ctx = await loadContext()
@@ -159,23 +254,29 @@ export async function documents(db, action, input = {}) {
           fail(error.message)
         }
       }
-      if (
-        value.type === 'invoice' &&
-        db
-          .prepare(
-            "SELECT id FROM office_documents WHERE type='invoice' AND json_extract(data,'$.number')=? AND id!=?",
-          )
-          .get(value.data.number, Number(input.id || 0))
-      )
-        fail('This invoice number is already in use.')
       const timestamp = now()
       if (input.id) {
         const existing = db.prepare('SELECT status FROM office_documents WHERE id = ?').get(Number(input.id))
         if (!existing) fail('Document not found.')
-        if (existing.status !== 'draft') fail('Sent and paid documents are locked. Duplicate it to make changes.')
+        if (existing.status !== 'draft')
+          fail('Sent and paid documents are locked. Duplicate it to make changes.')
+      }
+      if (value.clientId && !db.prepare('SELECT 1 FROM office_clients WHERE id=?').get(value.clientId))
+        fail('This client no longer exists. Choose another client.')
+      if (autoNumber) value.data.number = nextDocumentNumber(db, value.type, value.data)
+      assertUniqueNumber(db, value.type, value.data.number, Number(input.id || 0))
+      if (!autoNumber) recordManualNumber(db, value.type, value.data.number)
+      if (input.id) {
         db.prepare(
           'UPDATE office_documents SET type=?, status=?, client_id=?, data=?, updated_at=? WHERE id=?',
-        ).run(value.type, value.status, value.clientId, JSON.stringify(value.data), timestamp, Number(input.id))
+        ).run(
+          value.type,
+          value.status,
+          value.clientId,
+          JSON.stringify(value.data),
+          timestamp,
+          Number(input.id),
+        )
         return {
           document: document(db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))),
         }
@@ -198,9 +299,13 @@ export async function documents(db, action, input = {}) {
       const copied = parse(original.data)
       delete copied.terms
       if (original.type === 'invoice') {
-        const year = new Date().getUTCFullYear()
-        copied.number = `${year}-${String(nextInvoiceSequence(db)).padStart(3, '0')}`
+        copied.applyLateFee = false
+        delete copied.payments
+        delete copied.period
+        delete copied.due
+        copied.issued = now().slice(0, 10)
       }
+      if (numberedTypes.has(original.type)) copied.number = nextDocumentNumber(db, original.type, copied)
       const result = db
         .prepare(
           'INSERT INTO office_documents (type,status,client_id,data,created_at,updated_at) VALUES (?,?,?,?,?,?)',
@@ -224,18 +329,24 @@ export async function documents(db, action, input = {}) {
       if (!row) fail('Document not found.')
       const documentData = parse(row.data)
       const savedTerms =
-        documentData.terms ?? parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
+        documentData.terms ??
+        parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
       const bytes = await pdf(documentData, savedTerms)
       const name = `${row.type}-${row.id}.pdf`
       return new Response(bytes, {
-        headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${name}"` },
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename="${name}"`,
+        },
       })
     }
     case 'docs.preview': {
       try {
         const value = cleanDocument(input)
-        if (value.type === 'invoice' && !input.data?.number) value.data.number = 'Draft'
-        const savedTerms = parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
+        if (numberedTypes.has(value.type) && !input.data?.number) value.data.number = 'Draft'
+        const savedTerms = parse(
+          db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value,
+        )
         const ctx = await loadContext()
         return {
           html: renderHtml(value.data, {
@@ -261,7 +372,7 @@ export async function documents(db, action, input = {}) {
       if (input.id) {
         const result = db
           .prepare(
-            'UPDATE office_clients SET name=?,email=?,attention=?,address=?,notes=?,updated_at=? WHERE id=?',
+            'UPDATE office_clients SET name=?,email=?,attention=?,address=?,notes=?,profile=COALESCE(?,profile),updated_at=? WHERE id=?',
           )
           .run(
             value.name,
@@ -269,6 +380,7 @@ export async function documents(db, action, input = {}) {
             value.attention,
             JSON.stringify(value.address),
             value.notes,
+            input.profile === undefined ? null : value.profile,
             timestamp,
             Number(input.id),
           )
@@ -277,7 +389,7 @@ export async function documents(db, action, input = {}) {
       }
       const result = db
         .prepare(
-          'INSERT INTO office_clients (name,email,attention,address,notes,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+          'INSERT INTO office_clients (name,email,attention,address,notes,profile,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)',
         )
         .run(
           value.name,
@@ -285,11 +397,14 @@ export async function documents(db, action, input = {}) {
           value.attention,
           JSON.stringify(value.address),
           value.notes,
+          value.profile,
           timestamp,
           timestamp,
         )
       return {
-        client: client(db.prepare('SELECT * FROM office_clients WHERE id=?').get(Number(result.lastInsertRowid))),
+        client: client(
+          db.prepare('SELECT * FROM office_clients WHERE id=?').get(Number(result.lastInsertRowid)),
+        ),
       }
     }
     case 'docs.client.delete': {
@@ -300,8 +415,13 @@ export async function documents(db, action, input = {}) {
       const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
       if (!row) fail('Document not found.')
       if (row.type !== 'invoice' || row.status !== 'sent') fail('Only sent documents can be marked paid.')
-      db.prepare("UPDATE office_documents SET status='paid', updated_at=? WHERE id=?").run(now(), Number(input.id))
-      return { document: document(db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))) }
+      db.prepare("UPDATE office_documents SET status='paid', updated_at=? WHERE id=?").run(
+        now(),
+        Number(input.id),
+      )
+      return {
+        document: document(db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))),
+      }
     }
     case 'docs.terms.get':
       return {
@@ -311,7 +431,8 @@ export async function documents(db, action, input = {}) {
         },
       }
     case 'docs.terms.save': {
-      const terms = input.terms && typeof input.terms === 'object' ? input.terms : fail('Terms must be an object.')
+      const terms =
+        input.terms && typeof input.terms === 'object' ? input.terms : fail('Terms must be an object.')
       db.prepare(
         "INSERT INTO office_settings(key,value) VALUES('terms',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
       ).run(JSON.stringify(terms))

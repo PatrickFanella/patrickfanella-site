@@ -271,3 +271,20 @@ fieldset {
     position: static;
   }
 }
+.client-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+.client-layout .inquiry {
+  padding: 1rem 0 0.25rem;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+label small {
+  display: block;
+  margin-top: 0.3rem;
+}

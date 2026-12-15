@@ -1,0 +1,7 @@
+{
+  "hourly": {
+    "min": 100,
+    "max": 125,
+    "currency": "USD"
+  }
+}
