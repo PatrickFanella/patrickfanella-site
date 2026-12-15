@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Private office · Patrick Fanella</title>
+    <link rel="stylesheet" href="/admin/office.css" />
+    <script type="module" src="/admin/office.js"></script>
+  </head>
+  <body>
+    <header>
+      <strong>Patrick Fanella</strong><span>Private office</span
+      ><button class="secondary" id="logout" hidden>Sign out</button>
+    </header>
+    <nav aria-label="Office" hidden>
+      <a href="#inquiries">Inquiries</a><a href="#documents">Documents</a>
+      <a href="#clients">Clients &amp; terms</a><a href="#projects">Projects</a>
+    </nav>
+    <main>
+      <p role="alert" hidden></p>
+      <form id="login" class="panel" hidden>
+        <h1>Sign in</h1>
+        <label>Password<input type="password" name="password" autocomplete="current-password" required /></label>
+        <label
+          >Authenticator code<input
+            name="code"
+            autocomplete="one-time-code"
+            inputmode="numeric"
+            pattern="[0-9]{6}"
+            maxlength="6"
+            required
+        /></label>
+        <button>Sign in</button>
+      </form>
+      <div id="view" aria-live="polite">Loading…</div>
+    </main>
+  </body>
+</html>

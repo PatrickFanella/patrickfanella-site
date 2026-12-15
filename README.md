@@ -84,3 +84,7 @@ With `prefers-reduced-motion: reduce`, the solver runs ahead and the page shows 
 ## Licence
 
 GPL-3.0-or-later, as in the repository it came from. See [LICENSE](LICENSE).
+
+## Private office
+
+See the [office guide](admin/README.md) for inquiries, client records, document generation, project publishing and the separate deployment overlay.

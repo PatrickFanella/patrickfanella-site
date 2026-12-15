@@ -46,7 +46,7 @@ const employmentFeature = {
     <section id="coming" class="coming" aria-labelledby="coming-h">
       <div class="coming-head">
         <h2 id="coming-h">Selected work</h2>
-        <p>{NumberWord(featuredCount)} products, {numberWord(featuredCount)} engineering stories: discovery, graph data, recording archives and local video rendering.</p>
+        <p>{process.env.PROJECT_SNAPSHOT ? featuredProjects.map(p=>p.title).join(' · ') : <>{NumberWord(featuredCount)} products, {numberWord(featuredCount)} engineering stories: discovery, graph data, recording archives and local video rendering.</>}</p>
         <p class="dim">Need a backend built, sped up or taken over? See <a href="/contact/">what I take on</a>, or read the <a href="/resume/">résumé</a> for the full history.</p>
       </div>
       <div class="featured-work">
@@ -58,17 +58,17 @@ const employmentFeature = {
           <a href={employmentFeature.href}>Read the DeliverZero experience</a>
         </article>
         {featuredProjects.map(({ media: [media], ...project }) => <article class="featured-project panel">
-          <figure>
+          {project.thumbnailUrl?.startsWith('/admin-media/') ? <figure><img src={project.thumbnailUrl} alt={project.thumbnailAlt ?? project.title} loading="lazy" /></figure> : media && <figure>
             <img src={media.src} srcset={media.srcSet} sizes="(max-width: 860px) calc(100vw - 32px), 58vw" width={media.width} height={media.height} alt={media.alt} loading="lazy" decoding="async" />
             <figcaption>{media.caption}</figcaption>
-          </figure>
+          </figure>}
           <div class="featured-copy">
             <h3><a href={project.path}>{project.title}</a></h3>
             <p>{project.summary}</p><p class="dim">{project.deliveryStatus}</p>
             <nav aria-label={`${project.title} destinations`}>
-              <a href={project.study.path}>Read the case study</a>
+              {project.study && <a href={project.study.path}>Read the case study</a>}
               <a href={project.path}>Project and source</a>
-              <a href={project.liveUrl}>Open {project.title}</a>
+              {project.liveUrl && <a href={project.liveUrl}>Open {project.title}</a>}
             </nav>
           </div>
         </article>)}

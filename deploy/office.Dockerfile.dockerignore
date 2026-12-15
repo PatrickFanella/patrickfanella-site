@@ -1,0 +1,13 @@
+**
+!package*.json
+!astro.config.mjs
+!tsconfig.json
+!src/**
+!public/**
+!admin/**
+!business/*.mjs
+!business/defaults.json
+!business/templates/**
+!business/examples/*.json
+!scripts/record-clpr.mjs
+admin/node_modules

@@ -65,6 +65,7 @@
  * @property {string[]} featured featured slugs, in display order
  * @property {string[]} highlighted supporting slugs the home page also shows, in display order
  * @property {{ selection: string, studies: string }} reviewedAt those two files' `reviewedAt` (YYYY-MM-DD)
+ * @property {boolean} [releaseBuild] permits private release snapshots to omit source-review and image-manifest records
  */
 
 /** The four projects with a case study, in display order. */
@@ -101,7 +102,7 @@ export const assetPaths = project => [...new Set([
  * as the pages print it, for example "November 16, 2026"; `studiesReviewedOn` is the study file's, so
  * either file can be reviewed again on its own.
  */
-export function assembleCatalog({ portfolio, selected, studies, sources, assets, featured, highlighted, reviewedAt }) {
+export function assembleCatalog({ portfolio, selected, studies, sources, assets, featured, highlighted, reviewedAt, releaseBuild = false }) {
   /** @type {string[]} */
   const problems = []
   /** @param {string} file @param {string} value */
@@ -125,12 +126,12 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
     const study = isCurrent ? studyBySlug.get(project.slug) : undefined
     const source = isCurrent ? sources.find(item => item.repo.endsWith(`/${project.slug}`)) : undefined
     // Current copy is reviewed against a pinned source, and the page links it.
-    if (isCurrent && !source) problems.push(`project "${project.slug}" has no pinned source in selected-project-sources.json`)
+    if (isCurrent && !source && !releaseBuild) problems.push(`project "${project.slug}" has no pinned source in selected-project-sources.json`)
     return {
       ...project,
       media: project.media.map(media => {
         const size = dimensions.get(media.src)
-        if (!size) problems.push(`project "${project.slug}": media ${media.src} is not in project-assets-provenance.json`)
+        if (!size && !releaseBuild) problems.push(`project "${project.slug}": media ${media.src} is not in project-assets-provenance.json`)
         return { ...media, width: size?.width ?? 0, height: size?.height ?? 0 }
       }),
       path: `/projects/${project.slug}/`,
@@ -165,7 +166,7 @@ export function assembleCatalog({ portfolio, selected, studies, sources, assets,
   }
   for (const slug of featured) {
     if (!current.has(slug)) problems.push(`featured slug "${slug}" is not in selected-projects.json`)
-    else if (!studyBySlug.has(slug)) problems.push(`featured slug "${slug}" has no study in project-case-studies.json`)
+    else if (!studyBySlug.has(slug) && !releaseBuild) problems.push(`featured slug "${slug}" has no study in project-case-studies.json`)
     // A project page's title adds its tagline; a featured project must not fall back to its bare name.
     else if (!finished.get(slug)?.tagline) problems.push(`featured slug "${slug}" has no tagline in selected-projects.json`)
   }

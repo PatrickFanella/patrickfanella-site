@@ -1,0 +1,28 @@
+# Overlay for compose.yml. The proxy sees only completed static output.
+services:
+  site:
+    networks: [office]
+    volumes:
+      - ./office.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${OFFICE_DIR:?}/data/public-site:/published:ro
+  office:
+    build:
+      context: ..
+      dockerfile: deploy/office.Dockerfile
+    environment:
+      ADMIN_BIND: office
+      ADMIN_DATA: /data
+      ADMIN_ORIGIN: https://patrickfanella.co
+      ADMIN_REVISION: ${OFFICE_REVISION:?}
+      ADMIN_CREDENTIALS: /run/office.json
+    env_file: ${OFFICE_DIR:?}/mail.env
+    volumes:
+      - ${OFFICE_DIR:?}/data:/data
+      - ${OFFICE_DIR:?}/credentials.json:/run/office.json:ro
+    networks: [office]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 512mb
+networks:
+  office: {}
