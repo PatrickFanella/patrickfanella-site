@@ -10,6 +10,7 @@ import { chromium } from '@playwright/test'
 
 async function fixture(t) {
   delete process.env.RESEND_API_KEY
+  delete process.env.BREVO_API_KEY
   const password = randomBytes(20).toString('hex')
   const secret = new Secret({ size: 20 })
   const db = new DatabaseSync(':memory:')

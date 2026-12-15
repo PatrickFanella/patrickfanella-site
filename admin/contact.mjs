@@ -33,22 +33,27 @@ function row(row) {
 }
 
 async function notify(inquiry) {
-  const apiKey = process.env.RESEND_API_KEY
+  const brevo = process.env.BREVO_API_KEY
+  const apiKey = brevo || process.env.RESEND_API_KEY
   const recipient = process.env.CONTACT_NOTIFICATION_TO
   const sender = process.env.CONTACT_NOTIFICATION_FROM
   if (!apiKey || !recipient || !sender) return false
   try {
-    const response = await fetch('https://api.resend.com/emails', {
+    // Keep names and message contents out of the mail provider and notification previews.
+    const subject = `New portfolio inquiry #${inquiry.id}`
+    const text = `A new inquiry arrived. Sign in to read it at https://patrickfanella.co/admin/#inquiries`
+    const response = await fetch(brevo ? 'https://api.brevo.com/v3/smtp/email' : 'https://api.resend.com/emails', {
       method: 'POST',
       signal: AbortSignal.timeout(8_000),
-      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-      // Keep the notification out of mail previews. The inbox contains the full inquiry.
-      body: JSON.stringify({
-        from: sender,
-        to: [recipient],
-        subject: `New portfolio inquiry #${inquiry.id}`,
-        text: `A new inquiry arrived. Sign in to read inquiry #${inquiry.id}.`,
-      }),
+      headers: {
+        ...(brevo ? { 'api-key': apiKey } : { authorization: `Bearer ${apiKey}` }),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify(
+        brevo
+          ? { sender: { email: sender }, to: [{ email: recipient }], subject, textContent: text }
+          : { from: sender, to: [recipient], subject, text },
+      ),
     })
     return response.ok
   } catch {
@@ -77,7 +82,7 @@ export async function contact(db, action, input = {}) {
       )
       .run(name, address, company, message, 'new', now, now, 'site')
     const inquiry = row(db.prepare('SELECT * FROM contact_inquiries WHERE id = ?').get(result.lastInsertRowid))
-    await notify(inquiry)
+    if (!(await notify(inquiry))) console.warn('Inquiry stored without email confirmation', inquiry.id)
     return { accepted: true, id: inquiry.id }
   }
 
