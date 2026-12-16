@@ -136,6 +136,33 @@ export async function renderEmailComposer(root, api, invoice, back) {
   selfBox.name = 'bccSelf'
   selfBox.checked = Boolean(state.bccSelf)
   self.append(' Send me a BCC at ' + (state.self || 'my configured address'))
+  let w9Box
+  if (state.w9?.available && state.clientId) {
+    const w9 = node(form, 'label', '', 'composer-w9')
+    w9Box = node(w9, 'input')
+    w9Box.type = 'checkbox'
+    w9Box.name = 'includeW9'
+    w9.append(' Include a secure W-9 link for the direct recipient')
+    const details = [
+      state.w9.signedDate && 'signed ' + new Date(state.w9.signedDate + 'T00:00:00').toLocaleDateString(),
+      '7-day access',
+      'email verification required',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    node(w9, 'small', details + '. Remove CC and BCC or send the W-9 separately from Tax documents.', 'muted')
+    if (state.w9.previouslyProvidedTo?.includes(state.to))
+      node(w9, 'small', 'The current W-9 was previously shared with ' + state.to + '.', 'muted')
+    if (state.w9.accountsPayable && state.w9.accountsPayable.toLowerCase() !== state.to.toLowerCase())
+      node(
+        w9,
+        'small',
+        'The saved accounts-payable recipient is ' +
+          state.w9.accountsPayable +
+          '. Send the W-9 separately if that is who needs it.',
+        'composer-warning',
+      )
+  }
   const remember = node(form, 'label', '')
   const rememberBox = node(remember, 'input')
   rememberBox.type = 'checkbox'
@@ -211,6 +238,8 @@ export async function renderEmailComposer(root, api, invoice, back) {
       cc: addressList(cc.value).join(','),
       bcc: addressList(bcc.value).join(','),
       bccSelf: selfBox.checked,
+      includeW9: Boolean(w9Box?.checked),
+      w9Version: state.w9?.version || null,
       subject: subject.value.trim(),
       body: body.value,
       closing: closing.value,
@@ -218,6 +247,7 @@ export async function renderEmailComposer(root, api, invoice, back) {
     }
   }
   for (const input of [subject, body, closing]) input.oninput = delayed
+  if (w9Box) w9Box.onchange = delayed
   greeting.oninput = updateGreeting
   to.onchange = () => {
     if (
@@ -261,7 +291,7 @@ export async function renderEmailComposer(root, api, invoice, back) {
       message:
         'Send the actual invoice PDF and email only to ' +
         state.self +
-        '? CC and BCC are ignored. ' +
+        '? CC and BCC are ignored. Any W-9 selection is omitted from this test. ' +
         pdfWarning.textContent,
     })
     if (!verification) return
@@ -275,10 +305,15 @@ export async function renderEmailComposer(root, api, invoice, back) {
     async () => {
       if (!form.reportValidity()) return
       const draft = values()
+      if (draft.includeW9 && (draft.cc || draft.bcc || draft.bccSelf)) {
+        notice.textContent = 'Remove CC and BCC or send the W-9 separately from Tax documents.'
+        notice.scrollIntoView({ block: 'nearest' })
+        return
+      }
       const recipients = verifyLabel()
       const verification = await requestVerification({
         title: 'Send invoice email',
-        message: `This sends the locked invoice PDF to ${recipients || 'the selected recipients'}. Subject: ${draft.subject}. ${pdfWarning.textContent}`,
+        message: `This sends the locked invoice PDF to ${recipients || 'the selected recipients'}. Subject: ${draft.subject}.${draft.includeW9 ? ' The W-9 link works only for the direct To recipient and expires in 7 days.' : ''} ${pdfWarning.textContent}`,
       })
       if (!verification) return
       if (rememberBox.checked) {

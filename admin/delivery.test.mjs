@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { delivery, email } from './delivery.mjs'
 import { documents } from './documents.mjs'
 import { recordPayment } from './ledger.mjs'
+import { w9 } from './w9.mjs'
 
 test('delivery only accepts a sent invoice with a billing email', async () => {
   const db = new DatabaseSync(':memory:')
@@ -321,4 +322,56 @@ test('Brevo payload keeps blind copies out of the body and captures the message 
     },
   )
   assert.equal(result.messageId, '<id@example.test>')
+})
+
+test('W-9 links are opt-in, limited to the direct recipient, and omitted from test mail', async () => {
+  const db = new DatabaseSync(':memory:')
+  const paymentKey = Buffer.alloc(32, 7)
+  const { client } = await documents(db, 'docs.client.save', { name: 'Tax client' })
+  w9(
+    db,
+    'w9.upload',
+    { pdf: Buffer.from('%PDF-1.7\nfixture').toString('base64'), signedDate: '2026-12-15' },
+    paymentKey,
+  )
+  const { document } = await documents(db, 'docs.save', {
+    type: 'invoice',
+    clientId: client.id,
+    status: 'sent',
+    data: {
+      issued: '2026-12-15',
+      client: { name: 'Tax client' },
+      items: [{ description: 'Work', amount: 100 }],
+    },
+  })
+  const state = await delivery(db, 'delivery.compose', { documentId: document.id }, { paymentKey })
+  assert.equal(state.w9.available, true)
+  const draft = {
+    documentId: document.id,
+    version: state.version,
+    name: 'Accounting',
+    to: 'accounts@example.test',
+    subject: state.subject,
+    body: state.body,
+    closing: state.closing,
+    includeW9: true,
+    w9Version: state.w9.version,
+  }
+  const preview = await delivery(db, 'delivery.preview', draft, { paymentKey })
+  assert.match(preview.html, /secure-link-issued-when-sent/)
+  const sent = []
+  const config = {
+    paymentKey,
+    reauthenticate: async () => {},
+    send: async (mail) => (sent.push(mail), { messageId: 'w9-' + sent.length }),
+  }
+  await delivery(db, 'delivery.test', draft, config)
+  assert.equal(db.prepare('SELECT count(*) n FROM office_w9_grants').get().n, 0)
+  assert.doesNotMatch(sent[0].text, /secure W-9 link/)
+  await assert.rejects(delivery(db, 'delivery.send', { ...draft, bccSelf: true }, config), /Remove CC/)
+  await assert.rejects(delivery(db, 'delivery.send', { ...draft, w9Version: 0 }, config), /W-9 changed/)
+  await delivery(db, 'delivery.send', draft, config)
+  assert.equal(db.prepare('SELECT count(*) n FROM office_w9_grants').get().n, 1)
+  assert.match(sent[1].text, /https:\/\/patrickfanella\.co\/pay\/w9#/)
+  assert.doesNotMatch(sent[1].html, /href="https:\/\/patrickfanella\.co\/pay\/w9/)
 })

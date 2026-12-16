@@ -1,3 +1,4 @@
+import { w9, grant, challenge, redeem } from './w9.mjs'
 import { billing } from './billing.mjs'
 import { time } from './time.mjs'
 import { finance } from './finance.mjs'
@@ -31,6 +32,8 @@ for (const name of [
   'brand-navy.png',
   'brand-light.png',
   'office.js',
+  'w9.js',
+  'w9-access.js',
   'billing.js',
   'finance.js',
   'risk.js',
@@ -48,6 +51,7 @@ for (const name of [
 ]) {
   files.set('/admin/' + name, new URL('./public/' + name, import.meta.url))
 }
+files.set('/pay/w9', new URL('./public/w9-access.html', import.meta.url))
 for (const [name, font] of [
   ['body', 'hanken-grotesk'],
   ['display', 'big-shoulders-display'],
@@ -161,6 +165,33 @@ export function office(
         res.end(bytes)
       }
       const ip = req.headers['x-office-client'] || req.socket.remoteAddress
+      if (path === '/pay/w9' && req.method === 'POST') {
+        if (
+          req.headers.origin !== origin ||
+          req.headers['content-type']?.split(';')[0] !== 'application/json'
+        )
+          fail(403, 'Open the original document link.')
+        limit('w9-' + ip, 30)
+        const { token, code } = await readJson(req, 1024)
+        if (typeof token !== 'string' || !token) fail(400, 'Open the original document link.')
+        if (code !== undefined) {
+          if (typeof code !== 'string' || !code) fail(400, 'Enter the verification code.')
+          return await respond(redeem(db, token, code, paymentKey))
+        }
+        limit('w9-code-' + ip, 10)
+        const pending = challenge(db, token)
+        if (!pending) fail(400, 'Link unavailable. Wait a minute before requesting another code.')
+        const sent = await sendMail({
+          recipient: pending.recipient,
+          subject: 'Your W-9 verification code',
+          text:
+            'Your code for Patrick Fanella’s Form W-9 is ' +
+            pending.code +
+            '. It expires in 10 minutes. If you did not request this, ignore this message. Never share this code.',
+        })
+        if (!sent) fail(503, 'Code delivery failed. Wait a minute and try again.')
+        return json({ sent: true })
+      }
       if (req.method === 'GET' && path.startsWith('/pay/portal/')) {
         limit('portal-' + ip, 100)
         if (path.endsWith('.pdf')) limit('portal-pdf-' + ip, 20)
@@ -245,6 +276,30 @@ export function office(
       const storage = test ? testDb : db,
         selected = test ? testConnection : connection
       const provider = selected.service
+      if (action.startsWith('w9.')) {
+        if (action !== 'w9.info') await reauthenticate()
+        if (action === 'w9.send') {
+          limit('w9-send', 12)
+          const access = grant(db, input.clientId, input.recipient, input.version)
+          const sent = await sendMail({
+            recipient: input.recipient.trim(),
+            subject: 'Patrick Fanella • Form W-9',
+            text: [
+              'Here is my completed Form W-9 for your records.',
+              origin + '/pay/w9#' + access.token,
+              'Use this link to request a verification code at this address. Access expires after seven days or three downloads. Please keep this link private.',
+              'Thank you,\nPatrick Fanella',
+            ].join('\n\n'),
+          })
+          if (!sent) {
+            w9(db, 'w9.revoke', { id: access.id }, paymentKey)
+            fail(503, 'Could not send the email. The link was revoked.')
+          }
+          return json({ sent: true })
+        }
+        const result = w9(db, action, input, paymentKey)
+        return result instanceof Response ? await respond(result) : json(result)
+      }
       if (action === 'risk.summary') return json(riskSummary(db))
       if (action === 'risk.resolve') {
         await reauthenticate()

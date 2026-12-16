@@ -37,6 +37,13 @@ async function fixture(t) {
 test('private actions require both factors, same origin and a revocable session', async (t) => {
   const { send, password, code } = await fixture(t)
   for (const action of [
+    'w9.info',
+    'w9.upload',
+    'w9.download',
+    'w9.send',
+    'w9.external',
+    'w9.contact',
+    'w9.revoke',
     'billing.receipt',
     'time.list',
     'finance.summary',
@@ -119,6 +126,9 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   await page.getByLabel('Authenticator code').fill(code())
   await page.getByRole('button', { name: 'Sign in' }).click()
   await page.getByText('<script>Example</script>').waitFor()
+  await page.getByRole('link', { name: 'Tax documents' }).click()
+  await page.locator('[data-upload]').waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await page.getByRole('link', { name: 'Payments' }).click()
   const paymentsForm = page.locator('.payments-form')
   await paymentsForm.waitFor()
@@ -425,4 +435,94 @@ test('payment changes and PDF disclosure require a fresh second factor beyond th
   assert.equal(Buffer.from(await shared.arrayBuffer()).includes(settings.link), false)
   db.exec('UPDATE office_client_portals SET enabled=0')
   assert.equal((await fetch(url)).status, 404)
+})
+
+test('W-9 requires fresh verification, sends only to the authorized address and consumes each code once', async (t) => {
+  const { db, send, base, origin, password, code } = await fixture(t)
+  const realFetch = globalThis.fetch
+  const messages = []
+  process.env.BREVO_API_KEY = 'test-only'
+  process.env.CONTACT_NOTIFICATION_FROM = 'owner@example.org'
+  t.after(() => {
+    delete process.env.BREVO_API_KEY
+    delete process.env.CONTACT_NOTIFICATION_FROM
+  })
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url.startsWith(base)) return realFetch(url, init)
+    assert.equal(url, 'https://api.brevo.com/v3/smtp/email')
+    messages.push(JSON.parse(init.body))
+    return new Response('{}')
+  })
+  const session = await send('login', { password, code: code() })
+  const cookie = session.headers.get('set-cookie').split(';')[0]
+  const verify = () => {
+    db.exec('DELETE FROM login')
+    return { password, code: code() }
+  }
+  const { client } = await documents(db, 'docs.client.save', { name: 'Example' })
+  for (const action of ['w9.upload', 'w9.send', 'w9.download', 'w9.contact', 'w9.revoke'])
+    assert.equal((await send(action, {}, cookie)).status, 403)
+  const pdf = Buffer.from('%PDF-1.7\nsynthetic document\n%%EOF')
+  const upload = await send(
+    'w9.upload',
+    { ...verify(), pdf: pdf.toString('base64'), signedDate: '2026-01-01' },
+    cookie,
+  )
+  assert.equal(upload.status, 200)
+  const { version } = await (await send('w9.info', {}, cookie)).json()
+  const recipient = 'billing@example.org'
+  const sent = await send('w9.send', { ...verify(), recipient, clientId: client.id, version }, cookie)
+  assert.equal(sent.status, 200)
+  assert.equal(messages.length, 1)
+  const token = messages[0].textContent.match(/w9#([\w-]+)/)[1]
+  const post = (code, from = origin) =>
+    fetch(base + '/pay/w9', {
+      method: 'POST',
+      headers: { origin: from, 'content-type': 'application/json' },
+      body: JSON.stringify({ token, code, recipient: 'other@example.org' }),
+    })
+  assert.equal((await post(undefined, 'https://other.example')).status, 403)
+  const page = await fetch(base + '/pay/w9')
+  assert.match(page.headers.get('cache-control'), /no-store/)
+  assert.equal(messages.length, 1)
+  assert.equal((await post()).status, 200)
+  assert.equal(messages.length, 2)
+  for (const mail of messages) {
+    assert.deepEqual(mail.to, [{ email: recipient }])
+    assert.equal(mail.attachment, undefined)
+  }
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const screen = await browser.newPage({ viewport: { width: 375, height: 812 } })
+  screen.setDefaultTimeout(5000)
+  await screen.route(origin + '/**', async (route) => {
+    const req = route.request()
+    assert.ok(!req.url().includes(token))
+    const response = await fetch(base + req.url().slice(origin.length), {
+      method: req.method(),
+      headers: await req.allHeaders(),
+      body: req.postDataBuffer(),
+    })
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    })
+  })
+  await screen.goto(origin + '/pay/w9#' + token)
+  assert.equal(screen.url(), origin + '/pay/w9')
+  assert.equal(messages.length, 2)
+  assert.ok(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  db.exec("UPDATE office_w9_challenges SET sent_at='2001-01-01T00:00:00Z'")
+  await screen.getByRole('button', { name: 'Email me a code' }).click()
+  await screen.getByLabel('Verification code').waitFor()
+  const otp = messages[2].textContent.match(/\d{6}/)[0]
+  await screen.getByLabel('Verification code').fill(otp)
+  const pending = screen.waitForEvent('download')
+  await screen.getByRole('button', { name: 'Download PDF' }).click()
+  const file = await pending
+  assert.equal(file.suggestedFilename(), 'Patrick-Fanella-W9.pdf')
+  const { readFile } = await import('node:fs/promises')
+  assert.deepEqual(await readFile(await file.path()), pdf)
+  assert.equal((await post(otp)).status, 403)
 })

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Private W-9 download · Patrick Fanella</title>
+    <link rel="stylesheet" href="/admin/payment.css" />
+    <style>
+      input {
+        display: block;
+        width: 100%;
+        margin: 0.5rem 0 1rem;
+        padding: 0.8rem;
+        font: inherit;
+        letter-spacing: 0.22em;
+        border: 1px solid var(--muted);
+        border-radius: 0.6rem;
+        background: var(--ink);
+        color: var(--paper);
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: wait;
+      }
+      #request.secondary {
+        background: transparent;
+        color: var(--blue);
+        border: 1px solid var(--line);
+      }
+    </style>
+    <script defer src="/admin/w9-access.js"></script>
+  </head>
+  <body>
+    <main class="payment-page">
+      <div class="payment-shell">
+        <header class="payment-brand">
+          <img src="/admin/brand-icon.png" width="48" height="48" alt="" />
+          <div>
+            <strong>Patrick Fanella</strong>
+            <p class="brand-subtitle">Private documents</p>
+          </div>
+        </header>
+        <section class="payment-card">
+          <span class="eyebrow">Tax documents</span>
+          <h1>Download Form W-9</h1>
+          <p class="lead">
+            Request a one-time code at the email address Patrick authorized for this document.
+          </p>
+          <form hidden>
+            <label
+              >Verification code<input
+                name="otp"
+                required
+                inputmode="numeric"
+                pattern="[0-9]+"
+                autocomplete="one-time-code"
+            /></label>
+            <button>Download PDF</button>
+          </form>
+          <p role="status" aria-live="polite"></p>
+          <button id="request" disabled>Email me a code</button>
+          <noscript>Enable JavaScript and reopen the link from your email.</noscript>
+          <p class="help">
+            Links expire after seven days or three downloads. If you need a new link, contact Patrick
+            directly.
+          </p>
+        </section>
+        <p class="payment-footer">Keep the PDF private. Never share your verification code.</p>
+      </div>
+    </main>
+  </body>
+</html>
