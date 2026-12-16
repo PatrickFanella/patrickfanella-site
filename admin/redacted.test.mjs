@@ -31,7 +31,7 @@ test('redacted invoice PDF excludes contacts, addresses, payment details and a l
         purchaseOrder: 'PRIVATE-PO-11',
         items: [{ description: 'Public research project', amount: 5000 }],
         payment: { version: 0, stripe: true },
-        paymentInstructions: ['Routing number 000000000', secret],
+        paymentInstructions: ['Routing number 987654321', secret],
       },
     },
     { stripe: {} },
@@ -55,7 +55,7 @@ test('redacted invoice PDF excludes contacts, addresses, payment details and a l
       '41 Private Avenue',
       secret,
       'PRIVATE-PO-11',
-      '000000000',
+      '987654321',
     ])
       assert.ok(!text.includes(value), `redacted PDF exposed ${value}`)
     assert.ok(!text.includes('Example Company'))
