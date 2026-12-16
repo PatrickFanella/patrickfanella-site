@@ -36,7 +36,18 @@ async function fixture(t) {
 
 test('private actions require both factors, same origin and a revocable session', async (t) => {
   const { send, password, code } = await fixture(t)
-  for (const action of ['docs.list', 'projects.list', 'contact.list', 'stripe.info', 'stripe.connect'])
+  for (const action of [
+    'billing.receipt',
+    'time.list',
+    'finance.summary',
+    'delivery.send',
+    'delivery.reopen',
+    'docs.list',
+    'projects.list',
+    'contact.list',
+    'stripe.info',
+    'stripe.connect',
+  ])
     assert.equal((await send(action)).status, 401)
   const input = { password, code: code() }
   assert.equal((await send('login', { ...input, password: 'bad' })).status, 401)
@@ -236,6 +247,8 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
     'Documents',
     'Inquiries',
     'Stripe',
+    'Time & billing',
+    'Finances',
     'Transactions',
     'Fraud & risk',
     'Collect',
@@ -245,6 +258,22 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
     await page.getByRole('link', { name, exact: true }).click()
     await page.locator('nav a[aria-current]').filter({ hasText: name }).waitFor()
     await page.locator('#view .panel').first().waitFor()
+    if (name === 'Time & billing') {
+      await page.getByLabel('Project name', { exact: true }).fill('Research')
+      await page.getByLabel('Project hourly rate ($)').fill('125')
+      await page.getByLabel('Flat fee ($)').fill('5000')
+      await page.getByRole('button', { name: 'Create project' }).click()
+      await page.getByText('Log hours manually', { exact: true }).click()
+      const form = page.locator('details').filter({ hasText: 'Log hours manually' }).first()
+      await form.locator('input[name="description"]').fill('Consulting')
+      await form.locator('input[name="hours"]').fill('1.5')
+      await form.getByText('Log time', { exact: true }).click()
+      await page.locator('.billing-total').filter({ hasText: '$187.50' }).waitFor()
+      await page.getByText('Create invoice draft', { exact: true }).click()
+      await page.locator('[name="items.quantity"]').waitFor()
+      assert.equal(await page.locator('[name="items.quantity"]').inputValue(), '1.5')
+      continue
+    }
     if (name === 'Transactions') {
       const opened = page.context().waitForEvent('page')
       await page.getByRole('link', { name: 'Receipt', exact: true }).click()

@@ -231,6 +231,28 @@ async function defaultTerms() {
   return (await loadContext()).terms
 }
 
+function insertDocument(db, value, timestamp) {
+  const result = db
+    .prepare(
+      'INSERT INTO office_documents (type,status,client_id,data,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+    )
+    .run(value.type, value.status, value.clientId, JSON.stringify(value.data), timestamp, timestamp)
+  return {
+    document: document(
+      db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(result.lastInsertRowid)),
+    ),
+  }
+}
+
+// The billing transaction must allocate the number and reserve the source rows without yielding.
+export function createBillingDraft(db, clientId, data, paymentKey) {
+  const value = cleanDocument({ clientId, type: 'invoice', status: 'draft', data })
+  forRendering(db, paymentKey, value.data)
+  value.data.number = nextDocumentNumber(db, 'invoice', value.data)
+  assertUniqueNumber(db, 'invoice', value.data.number, 0)
+  return insertDocument(db, value, now()).document
+}
+
 /**
  * Private document-office RPC handler. `db` is a node:sqlite DatabaseSync.
  * Return values are JSON-safe except `docs.pdf`, which returns a PDF Response.
@@ -284,8 +306,21 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       }
       const timestamp = now()
       if (input.id) {
-        const existing = db.prepare('SELECT status FROM office_documents WHERE id = ?').get(Number(input.id))
+        const existing = db
+          .prepare('SELECT status,client_id,type FROM office_documents WHERE id = ?')
+          .get(Number(input.id))
         if (!existing) fail('Document not found.')
+        if (
+          (existing.client_id !== value.clientId || existing.type !== value.type) &&
+          ['office_time_entries', 'office_billing_charges', 'office_expenses'].some(
+            (table) =>
+              db.prepare('SELECT 1 FROM sqlite_master WHERE name=?').get(table) &&
+              db.prepare('SELECT 1 FROM ' + table + ' WHERE document_id=?').get(Number(input.id)),
+          )
+        )
+          fail(
+            'This invoice is linked to recorded work. Delete the draft to release its entries before changing clients.',
+          )
         if (existing.status !== 'draft')
           fail('Sent and paid documents are locked. Duplicate it to make changes.')
       }
@@ -309,16 +344,7 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
           document: document(db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))),
         }
       }
-      const result = db
-        .prepare(
-          'INSERT INTO office_documents (type,status,client_id,data,created_at,updated_at) VALUES (?,?,?,?,?,?)',
-        )
-        .run(value.type, value.status, value.clientId, JSON.stringify(value.data), timestamp, timestamp)
-      return {
-        document: document(
-          db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(result.lastInsertRowid)),
-        ),
-      }
+      return insertDocument(db, value, timestamp)
     }
     case 'docs.duplicate': {
       const original = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
@@ -366,8 +392,15 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
           db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value,
         )
         const ctx = await loadContext()
+        const printable = forRendering(db, paymentKey, value.data)
+        if (input.id && value.type === 'invoice' && value.data.payment?.stripe && stripe) {
+          const sent = db
+            .prepare("SELECT data FROM office_documents WHERE id=? AND type='invoice' AND status='sent'")
+            .get(Number(input.id))
+          if (sent && parse(sent.data).payment?.stripe) await addCheckout(printable, stripe, Number(input.id))
+        }
         return {
-          html: renderHtml(forRendering(db, paymentKey, value.data), {
+          html: renderHtml(printable, {
             ...ctx,
             assets: {
               ...ctx.assets,
@@ -426,6 +459,11 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
       }
     }
     case 'docs.client.delete': {
+      if (
+        db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_billing_projects'").get() &&
+        db.prepare('SELECT 1 FROM office_billing_projects WHERE client_id=?').get(Number(input.id))
+      )
+        fail('Keep clients with billing projects to preserve work and expenses.')
       db.prepare('DELETE FROM office_clients WHERE id=?').run(Number(input.id))
       return { deleted: true }
     }
@@ -473,6 +511,10 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
 export function safePortalPdf(db, id, paymentKey, stripe) {
   return documentPdf(db, { id }, { paymentKey, stripe, portal: true })
 }
+async function addCheckout(printable, stripe, id) {
+  printable.paymentLink = stripe.link(id)
+  printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
+}
 async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, portal = false }) {
   const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
   if (!row) fail('Document not found.')
@@ -510,10 +552,7 @@ async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, port
   }
   if (documentData.payment?.stripe && row.status === 'sent') {
     if (!stripe && !portal) fail('Reconnect Stripe before exporting this invoice.')
-    if (stripe) {
-      printable.paymentLink = stripe.link(row.id)
-      printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
-    }
+    if (stripe) await addCheckout(printable, stripe, row.id)
   }
   const bytes = await pdf(printable, savedTerms)
   const name = `${row.type}-${row.id}.pdf`

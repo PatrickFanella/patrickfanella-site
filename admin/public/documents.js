@@ -356,7 +356,7 @@ export async function renderDocuments(root, api, section, lead, navigate) {
   const { documents, clients: people } = await api('docs.list')
   const paymentState = await api('payments.get')
   const { terms } = await api('docs.terms.get')
-  const refresh = () => renderDocuments(root, api, 'documents')
+  const refresh = () => renderDocuments(root, api, 'documents', undefined, navigate)
   const header = append(root, 'div', '', 'row')
   append(header, 'h1', 'Documents')
   for (const [type, name] of Object.entries(names))
@@ -413,7 +413,10 @@ export async function renderDocuments(root, api, section, lead, navigate) {
     search.oninput = filter.onchange = display
     display()
   }
-  if (lead?.clientId) {
+  if (lead?.documentId) {
+    const document = documents.find((entry) => entry.id === lead.documentId)
+    if (document) edit(document)
+  } else if (lead?.clientId) {
     const person = people.find((p) => p.id === lead.clientId)
     if (person) edit({ type: lead.type, client_id: person.id, data: forClient(lead.type, person) })
   } else if (lead) edit({ type: 'proposal', data: { client: lead } })
@@ -537,7 +540,9 @@ export async function renderDocuments(root, api, section, lead, navigate) {
       button(
         actions,
         'Mark sent',
-        () => confirm('Lock this document as sent? You will send the PDF yourself.') && save('sent'),
+        () =>
+          confirm('Lock this document as sent. You can email its PDF or copy its payment link afterward.') &&
+          save('sent'),
       )
       if (id)
         button(actions, 'Delete draft', async () => {
@@ -551,6 +556,46 @@ export async function renderDocuments(root, api, section, lead, navigate) {
       if (type === 'invoice' && status === 'sent') {
         button(actions, 'Collect or show QR', () => navigate('terminal', { id }))
         button(actions, 'Record payment', () => navigate('transactions'))
+        button(actions, 'Copy payment link', async () => {
+          const { link } = await api('delivery.link', { documentId: id })
+          if (!link) {
+            note.textContent =
+              'This invoice has no online payment link. Reopen it to enable Stripe Checkout or add an external link.'
+            return
+          }
+          if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(link)
+          else {
+            const temporary = document.createElement('textarea')
+            temporary.value = link
+            temporary.style.position = 'fixed'
+            temporary.style.opacity = '0'
+            document.body.append(temporary)
+            temporary.select()
+            document.execCommand('copy')
+            temporary.remove()
+          }
+          note.textContent = 'Payment link copied.'
+        })
+        button(actions, 'Email invoice', async () => {
+          const disclosesBankDetails = data.payment?.includeBank || data.payment?.includeWire
+          const confirmation = await requestVerification({
+            title: 'Email invoice',
+            message: `This sends the locked PDF to ${data.client?.email || 'the saved billing email'}. Check the recipient and payment method before confirming.${disclosesBankDetails ? ' The unencrypted PDF includes full bank or wire details; send it only to the intended recipient.' : ''}`,
+          })
+          if (!confirmation) return
+          const sent = await api('delivery.send', { documentId: id, ...confirmation })
+          note.textContent = `Invoice emailed to ${sent.recipient}.`
+        })
+        button(actions, 'Reopen as draft', async () => {
+          const confirmation = await requestVerification({
+            title: 'Reopen invoice as draft',
+            message:
+              'This keeps its invoice number, invalidates any unused payment link, and clears prior delivery status. It is unavailable once payment activity exists.',
+          })
+          if (!confirmation) return
+          const result = await api('delivery.reopen', { documentId: id, ...confirmation })
+          edit(result.document)
+        })
         button(
           actions,
           'Mark paid',
