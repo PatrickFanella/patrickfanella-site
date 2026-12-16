@@ -296,6 +296,22 @@ fieldset {
   display: block;
   margin: 0.3rem 0;
 }
+.w9-history {
+  display: grid;
+  gap: 0.75rem;
+}
+.w9-history article {
+  border-top: 1px solid var(--line);
+  padding: 0.9rem 0;
+}
+.w9-history article > div {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+.w9-history p {
+  margin: 0.35rem 0;
+}
 .project-form + article img {
   max-height: 20rem;
 }

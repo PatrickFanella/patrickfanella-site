@@ -6,6 +6,7 @@ import { remaining } from './ledger.mjs'
 import { isCollecting } from './terminal.mjs'
 import { initHistory, startHistory, finishHistory, history } from './mail-history.mjs'
 import { addDays, longDate } from '../business/lib.mjs'
+import { w9, grant } from './w9.mjs'
 
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status })
@@ -131,7 +132,7 @@ export async function email({ recipient, cc, bcc, subject, html, text, attachmen
   return { messageId: result?.messageId }
 }
 
-function message(data, dueCents, link, input) {
+function message(data, dueCents, link, input, w9Link = '') {
   const number = String(data.number)
   const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     dueCents / 100,
@@ -165,12 +166,17 @@ function message(data, dueCents, link, input) {
   const action = link
     ? `<p>${methods}</p><p style="margin:28px 0"><a href="${esc(link)}" style="display:inline-block;background:#7ea4ff;color:#10131e;padding:14px 20px;border-radius:8px;text-decoration:none;font-weight:700">View invoice and pay securely</a></p>`
     : ''
-  const text = `${body}\n\nInvoice ${number}\nAmount due: ${currency}\nDue: ${due}\n\n${link ? methods + '\nView invoice and pay securely: ' + link + '\n\n' : ''}${closing}\n\nThanks,\nPatrick Fanella\n${resume.email}\nhttps://patrickfanella.co`
+  // Keep this as visible text. The token stays in the URL fragment, which browsers do not send to the server.
+  // A recipient must still verify control of the email address before the W-9 can be downloaded.
+  const w9 = w9Link
+    ? `\nI've included a secure W-9 link for your accounting records. It expires in 7 days and requires verification at this address:\n${w9Link}\n`
+    : ''
+  const text = `${body}\n\nInvoice ${number}\nAmount due: ${currency}\nDue: ${due}\n\n${link ? methods + '\nView invoice and pay securely: ' + link + '\n\n' : ''}${w9}\n${closing}\n\nThanks,\nPatrick Fanella\n${resume.email}\nhttps://patrickfanella.co`
   const html = `<main style="max-width:600px;margin:0 auto;background:#10131e;color:#f4f0e8;padding:24px;font:16px/1.55 Arial,sans-serif;overflow-wrap:anywhere">
     <p style="color:#ff9150;font-weight:700;letter-spacing:.08em">PATRICK FANELLA</p>
     <p>${esc(body).replace(/\r?\n/g, '<br>')}</p>
     <div style="background:#20283b;padding:18px;border-radius:8px">Invoice ${esc(number)}<br><strong style="font-size:24px">${currency}</strong><br>Due ${esc(longDate(due))}</div>
-    ${action}<p>${esc(closing).replace(/\r?\n/g, '<br>')}</p><p>Thanks,<br><strong>Patrick Fanella</strong><br><a style="color:#a8c4ff" href="mailto:${esc(resume.email)}">${esc(resume.email)}</a><br><a style="color:#a8c4ff" href="https://patrickfanella.co">patrickfanella.co</a></p></main>`
+    ${action}${w9Link ? `<p>I've included a secure W-9 link for your accounting records. It expires in 7 days and requires verification at this address.</p><p style="color:#a8c4ff;overflow-wrap:anywhere">${esc(w9Link)}</p>` : ''}<p>${esc(closing).replace(/\r?\n/g, '<br>')}</p><p>Thanks,<br><strong>Patrick Fanella</strong><br><a style="color:#a8c4ff" href="mailto:${esc(resume.email)}">${esc(resume.email)}</a><br><a style="color:#a8c4ff" href="https://patrickfanella.co">patrickfanella.co</a></p></main>`
   return { subject, body, closing, text, html }
 }
 
@@ -267,6 +273,17 @@ export async function delivery(
             .get(row.client_id)?.billing_contacts || '[]',
         ).filter((x) => x.email)
       : []
+    const taxDocument = w9(db, 'w9.info', {}, paymentKey)
+    const sentTo = new Set(
+      taxDocument.history
+        .filter(
+          (entry) =>
+            entry.clientId === row.client_id &&
+            entry.version === taxDocument.version &&
+            entry.status !== 'revoked',
+        )
+        .map((entry) => entry.recipient),
+    )
     const { subject, body, closing, html } = message(data, balance, link, { name })
     return {
       to,
@@ -285,13 +302,31 @@ export async function delivery(
         .get(documentId)?.state,
       self: resume.email,
       clientId: row.client_id,
+      w9: {
+        available: Boolean(taxDocument.version),
+        version: taxDocument.version || null,
+        signedDate: taxDocument.signedDate || null,
+        previouslyProvidedTo: [...sentTo],
+        accountsPayable: row.client_id ? taxDocument.contacts?.[row.client_id] || '' : '',
+      },
       ...(await history(db, documentId)),
     }
   }
-  const { subject, body, html, text } = message(data, balance, link, input)
+  const wantsW9 = input.includeW9 === true
+  const taxDocument = wantsW9 ? w9(db, 'w9.info', {}, paymentKey) : null
+  if (wantsW9 && !row.client_id) fail('Save and link the client before sharing a W-9.', 409)
+  if (wantsW9 && !taxDocument?.version) fail('Upload a completed W-9 before sharing it.', 409)
+  const previewW9Link =
+    wantsW9 && !test ? 'https://patrickfanella.co/pay/w9#secure-link-issued-when-sent' : ''
+  const { subject, body, html, text } = message(data, balance, link, input, previewW9Link)
   if (action === 'delivery.preview') return { html, body }
   if (!subject || !body) fail('Enter a subject and message.')
   const { recipient, cc, bcc } = recipients(input, test)
+  if (wantsW9 && !test) {
+    if (cc.length || bcc.length) fail('Remove CC and BCC before including a secure W-9 link.', 400)
+    if (Number(input.w9Version) !== taxDocument.version)
+      fail('The completed W-9 changed. Reopen the email to review it.', 409)
+  }
   if (!reauthenticate) fail('Verify your identity before sending an invoice.', 403)
   await reauthenticate()
   const checkCurrent = () =>
@@ -317,6 +352,7 @@ export async function delivery(
   const title = (test ? '[TEST] ' : '') + subject
   let attempt,
     submitted = false
+  let w9Grant
   function finish(state, messageId) {
     if (!test)
       db.prepare(
@@ -347,14 +383,21 @@ export async function delivery(
     )
     const content = Buffer.from(await pdf.arrayBuffer())
     checkCurrent()
+    let rendered = { subject, body, html, text }
+    // Tests never create a live tax-document grant. For delivery, bind the W-9 to the direct To address only.
+    if (wantsW9 && !test) {
+      w9Grant = grant(db, row.client_id, recipient, taxDocument.version)
+      const secureLink = 'https://patrickfanella.co/pay/w9#' + w9Grant.token
+      rendered = message(data, balance, link, input, secureLink)
+    }
     submitted = true
     const result = await send({
       recipient,
       cc,
       bcc,
       subject: title,
-      html,
-      text,
+      html: rendered.html,
+      text: rendered.text,
       attachment: { name: `invoice-${data.number || documentId}.pdf`, content },
     })
     if (!result) {
@@ -362,8 +405,13 @@ export async function delivery(
       fail('Invoice email could not be accepted by Brevo.', 503)
     }
     finish('sent', result.messageId)
-    return { sent: true, recipient, link }
+    return { sent: true, recipient, link, ...(w9Grant ? { w9: true } : {}) }
   } catch (error) {
+    if (w9Grant) {
+      try {
+        w9(db, 'w9.revoke', { id: w9Grant.id }, paymentKey)
+      } catch {}
+    }
     finish(submitted ? 'unknown' : 'failed')
     if (submitted) fail('Email has an unknown outcome. Check Brevo activity before retrying.', 503)
     throw error

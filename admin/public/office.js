@@ -9,6 +9,7 @@ import { renderDocuments } from './documents.js'
 import { renderContact } from './contact.js'
 import { renderProjects } from './projects.js'
 import { renderPayments } from './payments.js'
+import { renderW9 } from './w9.js'
 
 const login = document.querySelector('#login')
 const logout = document.querySelector('#logout')
@@ -71,6 +72,7 @@ async function openSection() {
     else if (section === 'terminal') await renderTerminal(root, api, lead?.id)
     else if (section === 'stripe') await renderStripe(root, api)
     else if (section === 'payments') await renderPayments(root, api)
+    else if (section === 'tax-documents') await renderW9(root, api)
     else if (section === 'inquiries') await renderContact(root, api, navigate)
     else await renderDocuments(root, api, section, lead, navigate)
   } catch (error) {

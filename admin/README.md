@@ -85,3 +85,13 @@ Under **Clients & terms**, set the invoice email recipient separately from the c
 Open a sent invoice and choose **Email invoice**. Review the message, closing, CC, BCC and PDF. **Send test to myself** sends the real payment link and full attachment only to the configured owner address. It ignores all recipient fields. Both test and client delivery require fresh identity verification.
 
 **Refresh status** retrieves available Brevo events for recorded message IDs. Acceptance means Brevo accepted the request. Delivery, opens and clicks appear separately when reported. Open and click events can come from email software. Check Brevo manually after an uncertain send. A paid invoice retains **Email history**.
+
+## Tax documents
+
+In **Tax documents**, upload one PDF at a time (up to 10 MB). Select the blank form or the completed form and enter the signature date for a completed form. Verify the selected document before confirming. Replacing the completed form revokes its links. Older versions remain encrypted in the office database. Back up the payment key separately from the database. Losing it also prevents W-9 recovery.
+
+Save the accounts payable address separately for each client. Send a standalone link there, or choose **Include a secure W-9 link** when emailing one invoice recipient without copies. Preview and test emails grant no access. If the client uses its own portal, record the external delivery instead.
+
+The recipient must open the original link and request a one-time code. The link expires after seven days or three downloads. Codes expire after ten minutes or five incorrect attempts. Revoke links in **Client delivery history**. Revocation cannot recall saved copies. A download count records a file response, not proof that a person opened the PDF.
+
+Keep PDF contents, email links and codes out of logs, support requests and source control. The private token travels in the URL fragment and the browser removes it on load. Keep request body logging disabled for the office and its proxies.
