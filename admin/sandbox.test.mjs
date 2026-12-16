@@ -1,3 +1,4 @@
+import { chromium } from '@playwright/test'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
@@ -61,6 +62,8 @@ test('sandbox HTTP checkout isolates real records, reconciles missed events and 
         list: async () => ({ data: [] }),
         retrieve: async () => session,
         create: async (input) => {
+          assert.equal(input.branding_settings.icon.url, origin + '/admin/brand-icon.png')
+          assert.equal(input.branding_settings.button_color, '#7EA4FF')
           if (input.mode === 'subscription') {
             subscription = { id: 'sub_demo', status: 'active', metadata: input.metadata }
             return { id: 'cs_monthly', url: 'https://checkout.stripe.com/example' }
@@ -141,6 +144,35 @@ test('sandbox HTTP checkout isolates real records, reconciles missed events and 
     body: '{}',
   })
   assert.deepEqual(await post.json(), { clientSecret: session.client_secret, publishableKey: pk })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } })
+  page.setDefaultTimeout(5000)
+  await page.route('**/*', async (route) => {
+    const request = route.request()
+    if (request.url() === 'https://js.stripe.com/endive/stripe.js')
+      return route.fulfill({
+        contentType: 'application/javascript',
+        body: `window.Stripe=()=>({createEmbeddedCheckoutPage:async()=>({mount(target){const frame=document.createElement('iframe');frame.style.width='100%';document.querySelector(target).append(frame)}})})`,
+      })
+    if (!request.url().startsWith(origin + '/')) return route.abort()
+    const response = await fetch(base + request.url().slice(origin.length), {
+      method: request.method(),
+      headers: await request.allHeaders(),
+      body: request.postDataBuffer(),
+    })
+    await route.fulfill({
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      body: Buffer.from(await response.arrayBuffer()),
+    })
+  })
+  await page.goto(url)
+  await page.getByRole('button').click()
+  const frame = page.locator('#checkout iframe')
+  await frame.waitFor()
+  assert.ok((await frame.boundingBox()).width >= 320)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await assert.rejects(connection.disconnect(), /Resolve/)
   Object.assign(session, {
     status: 'complete',

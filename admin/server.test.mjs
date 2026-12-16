@@ -6,6 +6,8 @@ import { randomBytes } from 'node:crypto'
 import { TOTP, Secret } from 'otpauth'
 import { credentials } from './auth.mjs'
 import { office } from './server.mjs'
+import { documents } from './documents.mjs'
+import { recordPayment } from './ledger.mjs'
 import { chromium } from '@playwright/test'
 
 async function fixture(t) {
@@ -64,7 +66,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
     if (m.type() === 'error') console.error(m.text())
   })
   // Exercise Secure cookies over an intercepted HTTPS origin without a public listener.
-  await page.route(origin + '/**', async (route) => {
+  await page.context().route(origin + '/**', async (route) => {
     const request = route.request()
     const response = await fetch(base + request.url().slice(origin.length), {
       method: request.method(),
@@ -212,6 +214,22 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   const download = page.waitForEvent('download')
   await page.getByText('Download PDF').click()
   assert.equal(await (await download).failure(), null)
+  const { document: paid } = await documents(db, 'docs.save', {
+    type: 'invoice',
+    status: 'sent',
+    data: {
+      issued: '2026-12-15',
+      client: { name: 'Receipt client' },
+      items: [{ description: 'Consulting', amount: 175 }],
+    },
+  })
+  recordPayment(db, {
+    documentId: paid.id,
+    source: 'manual',
+    method: 'check',
+    amountCents: 17500,
+    reference: 'private-ref',
+  })
   for (const name of [
     'Projects',
     'Clients & terms',
@@ -226,6 +244,27 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
     await page.getByRole('link', { name, exact: true }).click()
     await page.locator('nav a[aria-current]').filter({ hasText: name }).waitFor()
     await page.locator('#view .panel').first().waitFor()
+    if (name === 'Transactions') {
+      const opened = page.context().waitForEvent('page')
+      await page.getByRole('link', { name: 'Receipt', exact: true }).click()
+      const receipt = await opened
+      receipt.setDefaultTimeout(5000)
+      await receipt.locator('.receipt-amount').waitFor()
+      await receipt.waitForFunction(
+        () =>
+          document.images[0]?.naturalWidth === 512 &&
+          getComputedStyle(document.body).backgroundColor === 'rgb(16, 19, 30)',
+      )
+      assert.match(await receipt.locator('body').innerText(), /\$175.00/)
+      assert.doesNotMatch(await receipt.locator('body').innerText(), /private-ref/)
+      await receipt.emulateMedia({ media: 'print' })
+      assert.equal(await receipt.locator('button').isVisible(), false)
+      assert.equal(
+        await receipt.evaluate(() => getComputedStyle(document.body).backgroundColor),
+        'rgb(255, 255, 255)',
+      )
+      await receipt.close()
+    }
     if (name === 'Client portals') {
       await page.locator('#view select').selectOption({ label: 'Test client' })
       await page.getByText('Create portal link', { exact: true }).click()

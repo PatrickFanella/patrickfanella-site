@@ -30,45 +30,6 @@ function download(name, value) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 1000)
 }
-function receipt(entry) {
-  const popup = window.open('', '_blank')
-  if (!popup) return
-  const doc = popup.document
-  doc.title = entry.title
-  const style = doc.createElement('style')
-  style.textContent =
-    'body{font:16px system-ui;margin:2rem;color:#10131e}h1{margin-bottom:.2rem}dl{display:grid;grid-template-columns:max-content 1fr;gap:.5rem 1rem}dt{font-weight:700}@media print{button{display:none}}'
-  doc.head.append(style)
-  const heading = doc.createElement('h1')
-  heading.textContent = 'Patrick Fanella'
-  doc.body.append(heading)
-  const title = doc.createElement('h2')
-  title.textContent = entry.title
-  doc.body.append(title)
-  const intro = doc.createElement('p')
-  intro.textContent = 'Received from ' + entry.invoice.clientName
-  doc.body.append(intro)
-  const list = doc.createElement('dl')
-  for (const [label, value] of [
-    ['Amount', entry.amount],
-    ['Method', entry.transaction.method],
-    ['Reference', entry.transaction.reference],
-    ['Date', entry.transaction.createdAt],
-  ]) {
-    const term = doc.createElement('dt')
-    term.textContent = label
-    const detail = doc.createElement('dd')
-    detail.textContent = value
-    list.append(term, detail)
-  }
-  doc.body.append(list)
-  const print = doc.createElement('button')
-  print.type = 'button'
-  print.textContent = 'Print'
-  print.onclick = () => popup.print()
-  doc.body.append(print)
-}
-
 export async function renderTransactions(root, api) {
   root.replaceChildren()
   const heading = append(root, 'h1', 'Transactions')
@@ -129,16 +90,14 @@ export async function renderTransactions(root, api) {
                 : ' · Fee pending'
               : ''),
         )
-        if (row.kind === 'payment' && row.state === 'succeeded')
-          button(item, 'Receipt', async () =>
-            receipt(
-              await api('ledger.receipt', {
-                documentId: entry.invoice.id,
-                transactionId: row.id,
-                sandbox: sandboxMode,
-              }),
-            ),
-          )
+        if (row.kind === 'payment' && row.state === 'succeeded') {
+          const link = append(item, 'a', 'Receipt')
+          link.href =
+            '/admin/receipt.html#' +
+            new URLSearchParams({ documentId: entry.invoice.id, transactionId: row.id, sandbox: sandboxMode })
+          link.target = '_blank'
+          link.rel = 'noopener'
+        }
         if (['stripe', 'terminal'].includes(row.source) && row.kind === 'payment')
           button(item, 'Sync', async () => {
             await api('ledger.sync', {

@@ -1,3 +1,4 @@
+import { checkoutBrand } from './checkout-brand.mjs'
 import { randomBytes } from 'node:crypto'
 import Stripe from 'stripe'
 import { remaining, recordPayment, syncCharge } from './ledger.mjs'
@@ -146,6 +147,7 @@ export function createStripe(
     const session = await stripe.checkout.sessions.create(
       {
         mode: 'payment',
+        branding_settings: checkoutBrand(origin),
         payment_method_types: ['card', 'us_bank_account', 'link'],
 
         line_items: [

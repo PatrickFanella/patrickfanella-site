@@ -1,3 +1,4 @@
+import { checkoutBrand } from './checkout-brand.mjs'
 import { randomUUID } from 'node:crypto'
 import { syncCharge } from './ledger.mjs'
 import { reconcileTerminal } from './terminal.mjs'
@@ -61,6 +62,7 @@ export function stripeServices(db, client, origin, live) {
       const session = await client.checkout.sessions.create(
         {
           mode: 'subscription',
+          branding_settings: checkoutBrand(origin),
           customer: customerId,
           payment_method_types: ['card', 'us_bank_account'],
           line_items: [

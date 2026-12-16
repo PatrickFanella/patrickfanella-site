@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import Stripe from 'stripe'
 import { chromium } from '@playwright/test'
 import { office } from './server.mjs'
+import { portal } from './portal.mjs'
 import { documents } from './documents.mjs'
 import { stripeConnection } from './stripe-connection.mjs'
 import { stripeEvents } from './stripe.mjs'
@@ -45,6 +46,8 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
         list: async () => ({ data: [] }),
         create: async (input, options) => {
           assert.ok(options.idempotencyKey)
+          assert.equal(input.branding_settings.logo.url, origin + '/admin/brand-navy.png')
+          assert.equal(input.branding_settings.display_name, 'Patrick Fanella')
           assert.deepEqual(input.payment_method_types.sort(), ['card', 'link', 'us_bank_account'])
           assert.equal(input.line_items[0].price_data.unit_amount, 120055)
           session = {
@@ -82,7 +85,8 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
     payments: [{ amount: 100, date: '2026-12-15' }],
     payment: { stripe: true, version: 0 },
   }
-  const input = { type: 'invoice', status: 'sent', data }
+  const { client } = await documents(db, 'docs.client.save', { name: 'Sample customer' })
+  const input = { type: 'invoice', status: 'sent', data, clientId: client.id }
   await assert.rejects(documents(db, 'docs.save', input), /Connect Stripe/)
   const { document } = await documents(db, 'docs.save', input, { stripe })
   const id = document.id
@@ -127,7 +131,39 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
       body: Buffer.from(await response.arrayBuffer()),
     })
   })
+  for (const asset of ['icon', 'navy', 'light']) {
+    const png = await fetch(base + '/admin/brand-' + asset + '.png')
+    assert.equal(png.headers.get('content-type'), 'image/png')
+    const bytes = Buffer.from(await png.arrayBuffer())
+    assert.ok(bytes.length < 512000 && bytes.readUInt32BE(20) >= 128)
+    assert.equal(bytes.readUInt32BE(16) === bytes.readUInt32BE(20), asset === 'icon')
+  }
+  const access = await portal(
+    db,
+    'portal.create',
+    { clientId: client.id },
+    { origin, stripe, reauthenticate: async () => {} },
+  )
+  for (const target of [access.portal.url, origin + '/pay/received', origin + '/pay/test/received']) {
+    await page.goto(target)
+    await page.evaluate(() => document.fonts.ready)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+    assert.equal(
+      await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+      'rgb(16, 19, 30)',
+    )
+    assert.equal(
+      await page
+        .locator('img[src="/admin/brand-icon.png"]')
+        .first()
+        .evaluate((el) => el.naturalWidth),
+      512,
+    )
+  }
   await page.goto(link)
+  await page.evaluate(() => document.fonts.ready)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  assert.ok(await page.evaluate(() => Array.from(document.images).every((i) => i.naturalWidth > 0)))
   await page.getByRole('button').click()
   await page.waitForLoadState()
   assert.equal(await page.locator('body').innerText(), '303 https://checkout.stripe.com/c/pay/example')
