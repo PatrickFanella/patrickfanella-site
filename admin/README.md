@@ -77,3 +77,11 @@ Select completed billable work, charges and approved expenses to create a number
 **Mark sent** locks the invoice. **Email invoice** is a separate action that sends the PDF through Brevo after identity verification. Check the recipient and any included bank details. Treat the QR code and payment URL as private. If delivery is uncertain, check Brevo activity before contacting the client again.
 
 Use **Reopen as draft** to correct a sent invoice with no payments or active collection. The office records the prior version and retires its site payment URL. External links must be managed with their provider. Mark the revision sent and give the client the new PDF.
+
+## Invoice email
+
+Under **Clients & terms**, set the invoice email recipient separately from the contract signer and printed **Bill to** fields. For a saved client with no invoice email recipient, the composer leaves To blank. You can select a saved billing contact, type a one-time address or save a new default. Editing recipients leaves the invoice PDF and payment link unchanged.
+
+Open a sent invoice and choose **Email invoice**. Review the message, closing, CC, BCC and PDF. **Send test to myself** sends the real payment link and full attachment only to the configured owner address. It ignores all recipient fields. Both test and client delivery require fresh identity verification.
+
+**Refresh status** retrieves available Brevo events for recorded message IDs. Acceptance means Brevo accepted the request. Delivery, opens and clicks appear separately when reported. Open and click events can come from email software. Check Brevo manually after an uncertain send. A paid invoice retains **Email history**.

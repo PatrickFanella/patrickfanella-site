@@ -252,6 +252,50 @@ fieldset {
   height: 72vh;
   border: 1px solid var(--line);
 }
+.composer-layout > *,
+.composer-warning {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.composer-layout {
+  display: grid;
+  grid-template-columns: minmax(19rem, 1fr) minmax(22rem, 1.25fr);
+  gap: 1rem;
+  align-items: start;
+}
+.composer-form > label,
+.composer-form > p {
+  display: block;
+  margin-block: 0.85rem;
+}
+.composer-preview {
+  position: sticky;
+  top: 0;
+}
+.composer-preview iframe {
+  width: 100%;
+  min-height: 38rem;
+  border: 1px solid var(--line);
+  background: white;
+}
+.composer-warning {
+  border-left: 3px solid var(--orange);
+  color: var(--dim);
+  padding-left: 0.8rem;
+}
+.composer-history {
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--line);
+  padding: 0.9rem 0;
+}
+.composer-history > :first-child {
+  margin-right: 0.7rem;
+}
+.composer-history p,
+.composer-history small {
+  display: block;
+  margin: 0.3rem 0;
+}
 .project-form + article img {
   max-height: 20rem;
 }
@@ -268,6 +312,12 @@ fieldset {
     display: block;
   }
   .preview {
+    position: static;
+  }
+  .composer-layout {
+    display: block;
+  }
+  .composer-preview {
     position: static;
   }
 }

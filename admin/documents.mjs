@@ -76,6 +76,8 @@ function cleanClient(input = {}) {
     'signerEmail',
     'billingEmail',
     'billingContact',
+    'invoiceRecipientEmail',
+    'invoiceRecipientName',
     'project',
     'purchaseOrder',
     'agreement',

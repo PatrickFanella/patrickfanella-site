@@ -114,7 +114,7 @@ function draft(db, project, input, lines, paymentKey) {
       name: client.name,
       address: JSON.parse(client.address),
       email: p.billingEmail || client.email,
-      attention: p.billingContact || client.attention,
+      attention: p.billingContact || (p.billingEmail ? '' : client.attention),
     },
     period: { from: dates[0], to: dates.at(-1) },
     payment: {

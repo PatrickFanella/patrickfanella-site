@@ -2,7 +2,7 @@ import { createStripe } from './stripe.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
-import { delivery } from './delivery.mjs'
+import { delivery, email } from './delivery.mjs'
 import { documents } from './documents.mjs'
 import { recordPayment } from './ledger.mjs'
 
@@ -47,21 +47,20 @@ test('delivery requires fresh authentication, sends once, and uses the balance d
     reference: 'partial-1',
     amountCents: 2500,
   })
-  await assert.rejects(delivery(db, 'delivery.send', { documentId: document.id }), /Verify your identity/)
+  const payload = {
+    documentId: document.id,
+    ...(await delivery(db, 'delivery.compose', { documentId: document.id })),
+  }
+  await assert.rejects(delivery(db, 'delivery.send', payload), /Verify your identity/)
   let authenticated = 0
   const sent = []
-  const result = await delivery(
-    db,
-    'delivery.send',
-    { documentId: document.id },
-    {
-      reauthenticate: async () => authenticated++,
-      send: async (message) => {
-        sent.push(message)
-        return true
-      },
+  const result = await delivery(db, 'delivery.send', payload, {
+    reauthenticate: async () => authenticated++,
+    send: async (message) => {
+      sent.push(message)
+      return true
     },
-  )
+  })
   assert.equal(authenticated, 1)
   assert.equal(result.sent, true)
   assert.equal(sent.length, 1)
@@ -69,12 +68,7 @@ test('delivery requires fresh authentication, sends once, and uses the balance d
   assert.match(sent[0].text, /2027-01-08/)
   assert.ok(sent[0].attachment.content.subarray(0, 5).equals(Buffer.from('%PDF-')))
   await assert.rejects(
-    delivery(
-      db,
-      'delivery.send',
-      { documentId: document.id },
-      { reauthenticate: async () => {}, send: async () => true },
-    ),
+    delivery(db, 'delivery.send', payload, { reauthenticate: async () => {}, send: async () => true }),
     /already been emailed/,
   )
 })
@@ -90,28 +84,22 @@ test('an ambiguous email outcome is held for manual Brevo verification', async (
       items: [{ description: 'Work', amount: 10 }],
     },
   })
+  const payload = {
+    documentId: document.id,
+    ...(await delivery(db, 'delivery.compose', { documentId: document.id })),
+  }
   await assert.rejects(
-    delivery(
-      db,
-      'delivery.send',
-      { documentId: document.id },
-      {
-        reauthenticate: async () => {},
-        send: async () => {
-          throw Error('socket closed')
-        },
+    delivery(db, 'delivery.send', payload, {
+      reauthenticate: async () => {},
+      send: async () => {
+        throw Error('socket closed')
       },
-    ),
-    /socket closed/,
+    }),
+    /unknown outcome/,
   )
   assert.equal(db.prepare('SELECT state FROM office_invoice_delivery').get().state, 'unknown')
   await assert.rejects(
-    delivery(
-      db,
-      'delivery.send',
-      { documentId: document.id },
-      { reauthenticate: async () => {}, send: async () => true },
-    ),
+    delivery(db, 'delivery.send', payload, { reauthenticate: async () => {}, send: async () => true }),
     /unknown outcome/,
   )
 })
@@ -220,4 +208,117 @@ test('preview and delivery share a link, active checkout locks revisions, reopen
   assert.equal(db.prepare('SELECT count(*) n FROM office_stripe_payments').get().n, 0)
   await documents(db, 'docs.save', { ...input, id, data: document.data }, options)
   assert.notEqual(stripe.link(id), link)
+})
+
+test('the recipient stays separate from Bill to, test mail is isolated and send matches the preview', async () => {
+  const db = new DatabaseSync(':memory:')
+  const { client } = await documents(db, 'docs.client.save', {
+    name: 'Sample',
+    attention: 'Chief',
+    email: 'chief@example.test',
+    profile: { signerName: 'Chief', billingContact: 'Printed Contact', billingEmail: 'printed@example.test' },
+  })
+  const { document } = await documents(db, 'docs.save', {
+    type: 'invoice',
+    clientId: client.id,
+    status: 'sent',
+    data: {
+      issued: '2026-12-15',
+      reference: 'Discovery',
+      agreement: '2026-11-20',
+      paymentTermsDays: 15,
+      client: { name: 'Sample', attention: 'Printed Contact', email: 'printed@example.test' },
+      items: [{ description: 'Work', amount: 5000 }],
+    },
+  })
+  const query = { documentId: document.id }
+  const state = await delivery(db, 'delivery.compose', query)
+  assert.equal(state.to, '')
+  assert.equal(state.name, '')
+  const changes = { ...query, to: 'payable@example.test', name: 'Taylor Doe', version: state.version }
+  await delivery(db, 'delivery.remember', changes)
+  const current = await delivery(db, 'delivery.compose', query)
+  assert.match(current.subject, /Discovery/)
+  assert.match(current.body, /Hi Taylor,/)
+  assert.match(current.html, /December 30, 2026/)
+  assert.equal(current.to, changes.to)
+  const { clients, documents: docs } = await documents(db, 'docs.list')
+  assert.equal(clients[0].profile.billingEmail, 'printed@example.test')
+  assert.equal(clients[0].profile.signerName, 'Chief')
+  assert.equal(docs[0].data.client.email, 'printed@example.test')
+  const mail = []
+  const cfg = {
+    reauthenticate: async () => {},
+    send: async (payload) => {
+      mail.push(payload)
+      return { messageId: 'id-' + mail.length }
+    },
+  }
+  const payload = {
+    ...changes,
+    version: current.version,
+    cc: 'copy@example.test',
+    bcc: 'hidden@example.test',
+    bccSelf: true,
+    subject: 'Invoice as discussed',
+    body: 'Hi Taylor,\n\n<private> & more',
+  }
+  const preview = await delivery(db, 'delivery.preview', payload)
+  assert.match(preview.html, /&lt;private&gt; &amp; more/)
+  await assert.rejects(delivery(db, 'delivery.send', changes, cfg), /changed/)
+  await assert.rejects(delivery(db, 'delivery.send', { ...payload, cc: payload.to }, cfg), /only once/)
+  await assert.rejects(
+    delivery(db, 'delivery.send', { ...payload, subject: 'test\r\nBcc: x@example.test' }, cfg),
+    /subject/,
+  )
+  await assert.rejects(delivery(db, 'delivery.test', payload), /Verify/)
+  await delivery(db, 'delivery.test', payload, cfg)
+  assert.equal(mail[0].recipient, current.self)
+  assert.deepEqual(mail[0].cc, [])
+  assert.deepEqual(mail[0].bcc, [])
+  assert.match(mail[0].subject, /^\[TEST\]/)
+  assert.equal(mail[0].html, preview.html)
+  assert.equal(db.prepare('SELECT count(*) n FROM office_invoice_delivery').get().n, 0)
+  await delivery(db, 'delivery.send', payload, cfg)
+  assert.equal(mail[1].recipient, payload.to)
+  assert.deepEqual(mail[1].cc, [payload.cc])
+  assert.deepEqual(mail[1].bcc, [payload.bcc, current.self])
+  assert.equal(mail[1].html, preview.html)
+  assert.equal(mail[1].subject, payload.subject)
+  const { history } = await delivery(db, 'delivery.history', query)
+  assert.equal(history.length, 2)
+  assert.ok(history.every((x) => x.state === 'sent'))
+  assert.equal(history.find((x) => x.kind === 'test').recipient, current.self)
+  assert.equal(history.find((x) => x.kind === 'invoice').recipient, payload.to)
+})
+test('Brevo payload keeps blind copies out of the body and captures the message ID', async (t) => {
+  const saved = { ...process.env }
+  t.after(() => {
+    for (const k of ['BREVO_API_KEY', 'CONTACT_NOTIFICATION_FROM']) {
+      if (saved[k]) process.env[k] = saved[k]
+      else delete process.env[k]
+    }
+  })
+  process.env.BREVO_API_KEY = 'fixture'
+  process.env.CONTACT_NOTIFICATION_FROM = 'sender@example.test'
+  const result = await email(
+    {
+      recipient: 'accounts@example.test',
+      cc: ['cc@example.test'],
+      bcc: ['private@example.test'],
+      subject: 'Invoice',
+      text: 'Body',
+      html: '<p>Body</p>',
+      attachment: { name: 'invoice.pdf', content: Buffer.from('sample') },
+    },
+    async (url, opts) => {
+      const data = JSON.parse(opts.body)
+      assert.deepEqual(data.to, [{ email: 'accounts@example.test' }])
+      assert.deepEqual(data.cc, [{ email: 'cc@example.test' }])
+      assert.deepEqual(data.bcc, [{ email: 'private@example.test' }])
+      assert.doesNotMatch(data.htmlContent + data.textContent, /private/)
+      return Response.json({ messageId: '<id@example.test>' }, { status: 201 })
+    },
+  )
+  assert.equal(result.messageId, '<id@example.test>')
 })

@@ -1,4 +1,5 @@
 import { requestVerification } from './payments.js'
+import { renderEmailComposer } from './composer.js'
 
 const names = {
   invoice: 'Invoice',
@@ -17,6 +18,8 @@ const profile = {
   signerEmail: 'email',
   billingContact: 'text',
   billingEmail: 'email',
+  invoiceRecipientName: 'text',
+  invoiceRecipientEmail: 'email',
   agreement: 'date',
   project: 'text',
   purchaseOrder: 'text',
@@ -38,6 +41,10 @@ const captions = {
   amount: 'Flat amount ($)',
   rate: 'Rate ($)',
   profile: 'Signer, billing and project defaults',
+  billingContact: 'Bill to name',
+  billingEmail: 'Bill to email',
+  invoiceRecipientName: 'Invoice email recipient name',
+  invoiceRecipientEmail: 'Invoice email recipient address',
 }
 const today = () => new Intl.DateTimeFormat('sv-SE').format(new Date())
 
@@ -52,7 +59,7 @@ function forClient(type, person) {
   }
   if (type === 'invoice') {
     client.email = p.billingEmail || person.email
-    client.attention = p.billingContact || person.attention
+    client.attention = p.billingContact || (p.billingEmail ? '' : person.attention)
     return {
       client,
       agreement: p.agreement,
@@ -207,7 +214,7 @@ function fields(parent, schema, values = {}, prefix = '') {
         append(
           box,
           'small',
-          'Use a fixed fee or an hourly rate. Leave billing details blank to use the main contact.',
+          'Bill to appears on the invoice. The email recipient receives the PDF and can be a different person. Leave Bill to blank to print the main contact.',
         )
       readers[key] = fields(box, kind, value, path + '.')
     } else if (kind === 'choice') {
@@ -576,16 +583,6 @@ export async function renderDocuments(root, api, section, lead, navigate) {
           }
           note.textContent = 'Payment link copied.'
         })
-        button(actions, 'Email invoice', async () => {
-          const disclosesBankDetails = data.payment?.includeBank || data.payment?.includeWire
-          const confirmation = await requestVerification({
-            title: 'Email invoice',
-            message: `This sends the locked PDF to ${data.client?.email || 'the saved billing email'}. Check the recipient and payment method before confirming.${disclosesBankDetails ? ' The unencrypted PDF includes full bank or wire details; send it only to the intended recipient.' : ''}`,
-          })
-          if (!confirmation) return
-          const sent = await api('delivery.send', { documentId: id, ...confirmation })
-          note.textContent = `Invoice emailed to ${sent.recipient}.`
-        })
         button(actions, 'Reopen as draft', async () => {
           const confirmation = await requestVerification({
             title: 'Reopen invoice as draft',
@@ -613,6 +610,12 @@ export async function renderDocuments(root, api, section, lead, navigate) {
         )
       }
     }
+    if (locked && type === 'invoice' && ['sent', 'paid'].includes(status))
+      button(actions, status === 'paid' ? 'Email history' : 'Email invoice', () =>
+        renderEmailComposer(root, api, { id, status, data }, () =>
+          edit({ type, id, status, data, client_id }),
+        ),
+      )
     if (id) {
       button(actions, 'Duplicate', async () => edit((await api('docs.duplicate', { id })).document))
       button(actions, 'Download PDF', async () => {
@@ -714,6 +717,8 @@ async function clients(root, api, lead, navigate) {
           p.project,
           p.billingContact,
           p.billingEmail,
+          p.invoiceRecipientName,
+          p.invoiceRecipientEmail,
           p.signerName,
           p.signerEmail,
         ].some((v) => v?.toLowerCase().includes(query))
