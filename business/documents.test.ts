@@ -71,7 +71,7 @@ describe('documents', () => {
   it('keeps agreement references and late fees as separate invoice choices', () => {
     const base = { ...examples['invoice.json'], agreement: '2027-01-04' }
     const agreementOnly = renderHtml(base, ctx)
-    expect(agreementOnly).toContain('services agreement dated January 4, 2027')
+    expect(agreementOnly).toContain('Consulting Agreement dated January 4, 2027')
     expect(agreementOnly).not.toContain('accrues')
 
     const terms = renderHtml({ ...base, paymentTermsDays: 30 }, ctx)

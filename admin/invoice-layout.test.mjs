@@ -111,3 +111,33 @@ test('large values and multi-page invoice retain readable due amount and final p
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('fixed, hourly and mixed invoices display only the relevant columns and payment options', async () => {
+  const context = await loadContext()
+  const flat = { description: 'Fixed project', amount: 5000 }
+  const hourly = { description: 'Consulting', quantity: 2, unit: 'hr', rate: 125 }
+  const fixed = renderHtml(
+    {
+      ...data(5000, [flat]),
+      reference: 'Meeting records research and data collection',
+      paymentTermsDays: 15,
+      agreement: '2026-11-20',
+      payment: { notice: true },
+      paymentInstructions: ['Contact me for ACH instructions.', 'Make checks payable to Example.'],
+      paymentLabels: { 0: 'Direct bank transfer', 1: 'Check' },
+    },
+    context,
+  )
+  assert.doesNotMatch(fixed, />Qty<|>Rate<|<dt>Invoice<\/dt>/)
+  assert.match(fixed, /December 30, 2026/)
+  assert.match(fixed, /align-items: center;/)
+  assert.match(
+    fixed,
+    /Pay online securely via Stripe.*ACH bank transfer \(preferred\).*Direct bank transfer.*Check<.*reference invoice.*For your security.*Consulting Agreement dated November 20, 2026/s,
+  )
+  const mixed = renderHtml(data(5250, [flat, hourly]), context)
+  assert.match(mixed, />Qty<.*>Rate<.*>—<.*>—<.*>2 hr<.*\$125.00.*\$5,250.00/s)
+  const timed = renderHtml({ ...data(250, [hourly]), checkoutQR: undefined }, context)
+  assert.match(timed, />Qty<.*>Rate<.*>2 hr</s)
+  assert.doesNotMatch(timed, />—<|via Stripe|ACH bank transfer \(preferred\)/)
+})

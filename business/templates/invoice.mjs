@@ -14,8 +14,9 @@ export function invoice(data, ctx) {
   const due = data.due ?? addDays(data.issued, paymentTermsDays)
   const { lines, subtotal, paid, balance } = invoiceTotals(data)
   const settled = balance <= 0
+  const showRates = lines.some((line) => !line.flat)
+  const stripe = !!(data.checkoutQR || data.redactedQR)
   const facts = [
-    ['Invoice', data.number],
     ['Issued', longDate(data.issued)],
     ['Due', settled ? 'Paid' : longDate(due)],
     data.due ? null : ['Terms', `Net ${paymentTermsDays}`],
@@ -23,7 +24,8 @@ export function invoice(data, ctx) {
     data.reference ? ['For', data.reference] : null,
     data.purchaseOrder ? ['PO', data.purchaseOrder] : null,
   ].filter(Boolean)
-  const body = html` <div class="grid">
+  const body = html`
+    <div class="grid">
       <div>
         <p class="label">Bill to</p>
         ${clientBlock(data.client)}
@@ -39,8 +41,7 @@ export function invoice(data, ctx) {
       <thead>
         <tr>
           <th>Description</th>
-          <th class="num">Qty</th>
-          <th class="num">Rate</th>
+          ${showRates ? html`<th class="num">Qty</th><th class="num">Rate</th>` : ''}
           <th class="num">Amount</th>
         </tr>
       </thead>
@@ -51,8 +52,8 @@ export function invoice(data, ctx) {
               <td>
                 ${line.description}${line.detail ? html`<br /><span class="dim">${line.detail}</span>` : ''}
               </td>
-              <td class="num">${line.flat ? '' : `${line.quantity} ${line.unit}`}</td>
-              <td class="num">${line.flat ? '' : money(cents(line.rate ?? 0))}</td>
+              ${showRates ? html`<td class="num">${line.flat ? '—' : `${line.quantity} ${line.unit}`}</td>
+                <td class="num">${line.flat ? '—' : money(cents(line.rate ?? 0))}</td>` : ''}
               <td class="num">${money(line.amountCents)}</td>
             </tr>`,
         )}
@@ -84,14 +85,20 @@ export function invoice(data, ctx) {
           : html`<section class="pay">
               <div>
                 <p class="label">How to pay</p>
-                ${(data.paymentInstructions ?? t.paymentInstructions).map((/** @type {string} */ line) => html`<p>${line}</p>`)}
-                ${data.paymentLink && /^https:\/\//i.test(data.paymentLink) ? html`<p class="pay-link"><strong>Pay online${data.checkoutQR ? ' with Stripe' : ''}</strong><br /><a href="${data.paymentLink}">${data.paymentLink}</a></p>` : ''}
-                <p>
-                  Please put invoice ${data.number} on the
-                  payment.${data.agreement ? ` This invoice is issued under our services agreement dated ${longDate(data.agreement)}.` : ''}${data.applyLateFee === true ? ` A balance unpaid after its due date accrues ${lateFeePercentPerMonth}% a month.` : ''}
-                </p>
+                ${data.paymentLink && /^https:\/\//i.test(data.paymentLink) ? html`<p class="pay-link">
+                  <strong>${data.redacted ? 'Online payment details removed' : stripe ? 'Pay online securely via Stripe' : 'Pay online'}</strong>
+                  ${stripe && !data.redacted ? html`<br />Use the link or scan the QR code to pay by ACH bank transfer (preferred) or card.` : ''}
+                  <br />${data.redacted ? html`<span>${data.paymentLink}</span>` : html`<a href="${data.paymentLink}">${data.paymentLink}</a>`}
+                </p>` : ''}
+                ${(data.paymentInstructions ?? t.paymentInstructions).map((/** @type {string} */ line, /** @type {number} */ i) =>
+                  html`<p>${data.paymentLabels?.[i] ? html`<strong>${data.paymentLabels[i]}</strong> · ` : ''}${line}</p>`)}
+                <p>Please reference invoice <strong>${data.number}</strong> with your payment.</p>
+                ${data.payment?.notice ? html`<p class="dim"><em>For your security, verify any changes to payment instructions using a phone number you already have for me.</em></p>` : ''}
+                ${data.agreement ? html`<p>This invoice is issued under the Consulting Agreement dated ${longDate(data.agreement)}.</p>` : ''}
+                ${data.applyLateFee === true ? html`<p>A balance unpaid after its due date accrues ${lateFeePercentPerMonth}% a month.</p>` : ''}
               </div>
-              ${data.checkoutQR && /^data:image\/png;base64,/.test(data.checkoutQR) ? html`<img src="${data.checkoutQR}" width="112" height="112" alt="Scan to pay invoice" />` : ''}
+              ${data.redactedQR ? html`<div class="qr-placeholder">QR code removed</div>` :
+                data.checkoutQR && /^data:image\/png;base64,/.test(data.checkoutQR) ? html`<img src="${data.checkoutQR}" width="112" height="112" alt="Scan to pay invoice" />` : ''}
             </section>`
       }
       <p class="thanks">Thank you.</p>
@@ -138,6 +145,7 @@ export function invoice(data, ctx) {
       }
       .totals .due {
         margin-top: 16pt;
+        align-items: center;
         padding-top: 6pt;
         border-top: 1pt solid #0e1422;
       }
@@ -169,7 +177,16 @@ export function invoice(data, ctx) {
       .pay p {
         margin: 0 0 4pt;
       }
-      .pay-link a {
+      .qr-placeholder {
+        width: 112px;
+        height: 112px;
+        display: grid;
+        place-items: center;
+        border: 1pt dashed #465064;
+        color: #465064;
+        font: 8pt Mono, monospace;
+      }
+      .pay-link span, .pay-link a {
         color: #174797;
         text-decoration: underline;
         text-underline-offset: 2px;

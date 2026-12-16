@@ -122,6 +122,9 @@ function cleanDocument(input = {}) {
   }
   delete data.paymentLink
   delete data.checkoutQR
+  delete data.redacted
+  delete data.redactedQR
+  delete data.paymentLabels
   return {
     type,
     clientId: input.clientId ? Number(input.clientId) : null,
@@ -220,7 +223,9 @@ async function pdf(data, savedTerms = {}) {
       tagged: true,
       outline: true,
       displayHeaderFooter: true,
-      headerTemplate: '<span></span>',
+      headerTemplate: data.redacted
+        ? '<div style="width:100%;text-align:center;font:bold 11px monospace;color:#a13232">REDACTED — NOT FOR PAYMENT</div>'
+        : '<span></span>',
       footerTemplate: footerFor(data, ctx),
     })
   } finally {
@@ -384,6 +389,8 @@ export async function documents(db, action, input = {}, { paymentKey, reauthenti
     }
     case 'docs.pdf':
       return documentPdf(db, input, { paymentKey, stripe, reauthenticate })
+    case 'docs.redacted':
+      return documentPdf(db, input, { paymentKey, reauthenticate, redacted: true })
     case 'docs.preview': {
       try {
         const value = cleanDocument(input)
@@ -515,10 +522,40 @@ async function addCheckout(printable, stripe, id) {
   printable.paymentLink = stripe.link(id)
   printable.checkoutQR = await QRCode.toDataURL(printable.paymentLink, { margin: 4, width: 240 })
 }
-async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, portal = false }) {
+function redactInvoice(data) {
+  const redacted = structuredClone(data)
+  const online = data.payment?.online || data.payment?.stripe
+  const stripe = data.payment?.stripe === true
+  redacted.client = { name: String(redacted.client?.entity || 'Client') }
+  delete redacted.notes
+  delete redacted.purchaseOrder
+  delete redacted.paymentLabels
+  delete redacted.payment
+  delete redacted.paymentInstructions
+  delete redacted.paymentLink
+  delete redacted.checkoutQR
+  delete redacted.from
+  redacted.payments = (redacted.payments || []).map(({ date, amount }) => ({ date, amount }))
+  redacted.paymentInstructions = [
+    'Payment details have been redacted. This copy cannot be used to make a payment.',
+  ]
+  if (online) redacted.paymentLink = 'https://example.invalid/pay/sample'
+  redacted.redacted = true
+  redacted.redactedQR = stripe
+  return redacted
+}
+async function documentPdf(
+  db,
+  input,
+  { paymentKey, stripe, reauthenticate, portal = false, redacted = false },
+) {
   const row = db.prepare('SELECT * FROM office_documents WHERE id=?').get(Number(input.id))
   if (!row) fail('Document not found.')
-  const documentData = parse(row.data)
+  let documentData = parse(row.data)
+  if (redacted) {
+    if (row.type !== 'invoice') fail('Redacted export is available for invoices only.')
+    documentData = redactInvoice(documentData)
+  }
   const savedTerms =
     documentData.terms ??
     parse(db.prepare("SELECT value FROM office_settings WHERE key='terms'").get()?.value)
@@ -527,7 +564,7 @@ async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, port
     if (documentData.payment)
       documentData.payment = { ...documentData.payment, includeBank: false, includeWire: false }
   }
-  if (documentData.payment?.includeBank || documentData.payment?.includeWire) {
+  if (!redacted && (documentData.payment?.includeBank || documentData.payment?.includeWire)) {
     if (!reauthenticate) fail('Verify your identity to export bank details.')
     await reauthenticate()
   }
@@ -535,6 +572,7 @@ async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, port
   if (portal) {
     printable.paymentInstructions = ['Contact Patrick directly for transfer instructions.']
     delete printable.paymentLink
+    delete printable.paymentLabels
   }
   if (row.type === 'invoice' && row.status !== 'draft') {
     const { transactions } = rowsFor(db, row.id)
@@ -542,7 +580,7 @@ async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, port
       .filter((t) => t.state === 'succeeded' && t.kind === 'payment')
       .map((t) => ({
         date: t.createdAt.slice(0, 10),
-        method: portal ? (t.source === 'manual' ? 'Manual' : 'Stripe') : t.method,
+        method: redacted ? undefined : portal ? (t.source === 'manual' ? 'Manual' : 'Stripe') : t.method,
         amount: t.amountCents / 100,
       }))
     printable.payments = [...(documentData.payments || []), ...entries]
@@ -550,12 +588,12 @@ async function documentPdf(db, input, { paymentKey, stripe, reauthenticate, port
     if (row.status === 'paid' && due > 0)
       printable.payments.push({ date: row.updated_at.slice(0, 10), method: 'Payment', amount: due / 100 })
   }
-  if (documentData.payment?.stripe && row.status === 'sent') {
+  if (!redacted && documentData.payment?.stripe && row.status === 'sent') {
     if (!stripe && !portal) fail('Reconnect Stripe before exporting this invoice.')
     if (stripe) await addCheckout(printable, stripe, row.id)
   }
   const bytes = await pdf(printable, savedTerms)
-  const name = `${row.type}-${row.id}.pdf`
+  const name = `${row.type}-${row.id}${redacted ? '-redacted' : ''}.pdf`
   return new Response(bytes, {
     headers: {
       'content-type': 'application/pdf',

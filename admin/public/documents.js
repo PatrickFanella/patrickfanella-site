@@ -631,9 +631,20 @@ export async function renderDocuments(root, api, section, lead, navigate) {
         link.click()
         setTimeout(() => URL.revokeObjectURL(link.href), 60000)
       })
+      if (type === 'invoice')
+        button(actions, 'Download redacted PDF', async () => {
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(await api('docs.redacted', { id }))
+          link.download = type + '-' + (data.number || id) + '-redacted.pdf'
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+          note.textContent =
+            'Redacted copy downloaded. Review project descriptions and other free text before sharing it.'
+        })
       form.addEventListener('input', () => {
         for (const b of actions.children)
-          if (['Download PDF', 'Duplicate'].includes(b.textContent)) b.disabled = true
+          if (['Download PDF', 'Download redacted PDF', 'Duplicate'].includes(b.textContent))
+            b.disabled = true
       })
     }
     preview()
