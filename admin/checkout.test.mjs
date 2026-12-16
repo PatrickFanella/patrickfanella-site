@@ -174,7 +174,7 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
   assert.equal(created, 1)
   await assert.rejects(documents(db, 'docs.paid', { id }, { stripe }), /Check Stripe/)
   const notify = async (type, overrides = {}, valid = true) => {
-    const body = JSON.stringify({ type, data: { object: { ...session, ...overrides } } })
+    const body = JSON.stringify({ type, livemode: true, data: { object: { ...session, ...overrides } } })
     const signature = makeClient().webhooks.generateTestHeaderString({ payload: body, secret })
     return (
       await fetch(base + '/pay/webhook', {
@@ -184,6 +184,11 @@ test('encrypted setup, PDF and HTTP checkout handle retries and real Stripe sign
       })
     ).status
   }
+  const warning = { id: 'issfr_example', payment_intent: 'pi_unknown' }
+  assert.equal(await notify('radar.early_fraud_warning.created', warning, false), 400)
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM office_risk').get().n, 0)
+  for (let i = 0; i < 2; i++) assert.equal(await notify('radar.early_fraud_warning.created', warning), 200)
+  assert.equal(db.prepare("SELECT COUNT(*) n FROM office_risk WHERE kind='Early fraud warning'").get().n, 1)
   const complete = 'checkout.session.completed',
     success = 'checkout.session.async_payment_succeeded'
   assert.equal(await notify(complete, {}, false), 400)

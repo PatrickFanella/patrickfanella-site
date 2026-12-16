@@ -1,6 +1,7 @@
 import { invoiceTotals, money } from '../business/lib.mjs'
 import { randomUUID } from 'node:crypto'
 import { isCollecting } from './terminal.mjs'
+import { flag, held } from './risk-store.mjs'
 
 const iso = () => new Date().toISOString()
 const fail = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -19,7 +20,11 @@ function migrate(db) {
     state TEXT NOT NULL DEFAULT 'succeeded',
     metadata TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL
-  ); CREATE INDEX IF NOT EXISTS office_payment_ledger_document ON office_payment_ledger(document_id,created_at);`)
+  ); CREATE INDEX IF NOT EXISTS office_payment_ledger_document ON office_payment_ledger(document_id,created_at);
+  CREATE TABLE IF NOT EXISTS office_refund_reservations (
+    id TEXT PRIMARY KEY, original_transaction_id INTEGER NOT NULL, amount_cents INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  ); CREATE INDEX IF NOT EXISTS office_refund_reservations_original ON office_refund_reservations(original_transaction_id);`)
 }
 
 function invoice(db, documentId) {
@@ -186,6 +191,25 @@ function refundedFor(db, original) {
     .get(original.document_id, original.id, metadata.charge || '').amount
 }
 
+function reservedFor(db, original) {
+  return db
+    .prepare(
+      'SELECT COALESCE(SUM(amount_cents),0) amount FROM office_refund_reservations WHERE original_transaction_id=?',
+    )
+    .get(original.id).amount
+}
+
+function openDispute(db, original) {
+  const metadata = parse(original.metadata)
+  return db
+    .prepare(
+      `SELECT 1 FROM office_payment_ledger WHERE document_id=? AND kind='dispute'
+       AND state NOT IN ('won','lost','warning_closed')
+       AND (json_extract(metadata,'$.originalTransactionId')=? OR json_extract(metadata,'$.charge')=?)`,
+    )
+    .get(original.document_id, original.id, metadata.charge || '')
+}
+
 function receipt(data, id) {
   const transaction = data.transactions.find((row) => row.id === Number(id))
   if (!transaction) throw fail('Receipt not found.', 404)
@@ -290,6 +314,11 @@ export async function syncCharge(db, client, paymentIntentId) {
     const refunds = await client.refunds.list({ charge: charge.id, limit: 100 })
     for (const refund of refunds.data || []) {
       mergeRemote('refund', refund, -Number(refund.amount || 0))
+      if (refund.metadata?.office_reservation)
+        db.prepare('DELETE FROM office_refund_reservations WHERE id=? AND original_transaction_id=?').run(
+          refund.metadata.office_reservation,
+          original.id,
+        )
     }
   }
   if (
@@ -387,39 +416,121 @@ export async function ledger(db, action, input = {}, { stripe, reauthenticate } 
       )
       .get(Number(input.transactionId), Number(input.documentId))
     if (!original) throw fail('Choose a completed Stripe payment.')
+    if (held(db, original.document_id, true))
+      throw fail('Resolve the payment risk review before issuing a refund.', 409)
     const amount = Number(input.amountCents)
-    if (
-      !Number.isSafeInteger(amount) ||
-      amount < 1 ||
-      amount > original.amount_cents - refundedFor(db, original)
-    )
-      throw fail('Choose a valid refund amount.')
+    if (!Number.isSafeInteger(amount) || amount < 1) throw fail('Choose a valid refund amount.')
+    if (amount >= 100000 && input.confirmLargeRefund !== true)
+      throw fail('Confirm this refund amount before issuing it.', 409)
     const charge = parse(original.metadata).charge
     if (!/^ch_[A-Za-z0-9_]+$/.test(charge || ''))
       throw fail('Stripe charge details are unavailable. Synchronize this payment first.')
-    const refund = await stripe.client.refunds.create(
-      { charge, amount },
-      // Each completed confirmation is a distinct authorization. The ledger's
-      // refund cap prevents duplicates from exceeding the original collection.
-      { idempotencyKey: `office-refund-${original.id}-${randomUUID()}` },
-    )
-    if (!refund?.id || refund.status === 'failed') throw fail('Stripe did not accept the refund.')
-    return recordPayment(db, {
-      documentId: original.document_id,
-      source: original.source,
-      method: original.method,
-      reference: refund.id,
-      amountCents: -amount,
-      feeCents: 0,
-      kind: 'refund',
-      state: refund.status === 'succeeded' ? 'succeeded' : 'pending',
-      metadata: {
-        paymentIntent: parse(original.metadata).paymentIntent,
-        charge,
-        originalTransactionId: original.id,
-        refund: refund.id,
-      },
-    })
+    // A Stripe refund always returns funds through the original payment method.
+    // Check Stripe live before each refund, since a dispute can open between webhooks.
+    if (!stripe.client.disputes?.list)
+      throw fail('Stripe dispute status is unavailable. Try again later.', 503)
+    let disputes
+    try {
+      disputes = await stripe.client.disputes.list({ charge, limit: 100 })
+    } catch {
+      throw fail('Stripe dispute status could not be verified. Try again later.', 503)
+    }
+    if (
+      !Array.isArray(disputes?.data) ||
+      disputes.has_more ||
+      openDispute(db, original) ||
+      disputes.data.some((item) => item.status !== 'warning_closed')
+    ) {
+      flag(db, {
+        kind: 'refund_blocked_dispute',
+        documentId: original.document_id,
+        reference: charge,
+        amountCents: amount,
+        detail: 'A refund was blocked because Stripe reports an open dispute.',
+        review: true,
+      })
+      throw fail('Resolve the Stripe dispute before issuing a refund.', 409)
+    }
+    const reservation = randomUUID()
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      if (held(db, original.document_id, true)) throw fail('Resolve the payment review first.', 409)
+      if (amount > original.amount_cents - refundedFor(db, original) - reservedFor(db, original))
+        throw fail('Choose a valid refund amount.')
+      db.prepare(
+        'INSERT INTO office_refund_reservations(id,original_transaction_id,amount_cents,created_at) VALUES(?,?,?,?)',
+      ).run(reservation, original.id, amount, iso())
+      db.exec('COMMIT')
+    } catch (error) {
+      if (db.isTransaction) db.exec('ROLLBACK')
+      throw error
+    }
+    let refund
+    try {
+      refund = await stripe.client.refunds.create(
+        { charge, amount, metadata: { office_reservation: reservation } },
+        { idempotencyKey: `office-refund-${original.id}-${reservation}` },
+      )
+    } catch (error) {
+      if (error.statusCode >= 400 && error.statusCode < 500 && error.statusCode !== 409)
+        db.prepare('DELETE FROM office_refund_reservations WHERE id=?').run(reservation)
+      else
+        flag(db, {
+          kind: 'Refund outcome unknown',
+          reference: reservation,
+          documentId: original.document_id,
+          amountCents: amount,
+          detail: 'Check Stripe and synchronize the payment before retrying. The amount remains reserved.',
+        })
+      throw error
+    }
+    if (!refund?.id) {
+      flag(db, {
+        kind: 'Refund outcome unknown',
+        reference: reservation,
+        documentId: original.document_id,
+        amountCents: amount,
+        detail: 'Check Stripe and synchronize the payment before retrying.',
+      })
+      throw fail('Refund outcome unknown. Check Stripe before retrying.', 409)
+    }
+    if (refund.status === 'failed') {
+      db.prepare('DELETE FROM office_refund_reservations WHERE id=?').run(reservation)
+      throw fail('Stripe did not accept the refund.')
+    }
+    try {
+      const result = recordPayment(db, {
+        documentId: original.document_id,
+        source: original.source,
+        method: original.method,
+        reference: refund.id,
+        amountCents: -amount,
+        feeCents: 0,
+        kind: 'refund',
+        state: refund.status === 'succeeded' ? 'succeeded' : 'pending',
+        metadata: {
+          paymentIntent: parse(original.metadata).paymentIntent,
+          charge,
+          originalTransactionId: original.id,
+          refund: refund.id,
+        },
+      })
+      db.prepare('DELETE FROM office_refund_reservations WHERE id=?').run(reservation)
+      if (amount >= 100000)
+        flag(db, {
+          kind: 'large_refund',
+          documentId: original.document_id,
+          reference: refund.id,
+          amountCents: amount,
+          detail: 'A large refund was issued to the original payment method.',
+          review: false,
+        })
+      return result
+    } catch (error) {
+      // Keep the reservation if Stripe accepted the refund but recording it failed.
+      // This fail-closed state prevents a second refund until the payment is reconciled.
+      throw error
+    }
   }
   throw fail('Unknown ledger action.', 404)
 }

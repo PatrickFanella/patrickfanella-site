@@ -451,3 +451,35 @@ body.receipt-page {
     color: #10131e;
   }
 }
+.risk-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+.risk-metrics div {
+  border-left: 2px solid var(--cobalt);
+  padding-left: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.risk-metrics strong {
+  display: block;
+  font:
+    750 2rem/1.2 Display,
+    sans-serif;
+}
+.risk-metrics span {
+  font-size: 0.9rem;
+  color: var(--dim);
+}
+.risk-event {
+  border-top: 1px solid var(--line);
+  padding: 1rem 0;
+  overflow-wrap: anywhere;
+}
+.risk-event form {
+  margin-top: 1rem;
+}
+.risk-event button {
+  margin-top: 0.6rem;
+}

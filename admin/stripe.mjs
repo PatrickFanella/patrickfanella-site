@@ -4,6 +4,7 @@ import Stripe from 'stripe'
 import { remaining, recordPayment, syncCharge } from './ledger.mjs'
 import { isCollecting, reconcileTerminal } from './terminal.mjs'
 import { stripeServices } from './stripe-services.mjs'
+import { held } from './risk-store.mjs'
 
 const tokenPattern = /^[A-Za-z0-9_-]{32,128}$/
 const failure = (message, status = 400) => Object.assign(new Error(message), { status })
@@ -15,12 +16,18 @@ export const stripeEvents = [
   'checkout.session.completed',
   'charge.refunded',
   'charge.updated',
+  'charge.failed',
+  'charge.succeeded',
   'charge.dispute.created',
   'charge.dispute.updated',
   'charge.dispute.closed',
+  'radar.early_fraud_warning.created',
+  'review.opened',
+  'review.closed',
   'refund.updated',
   'payment_intent.succeeded',
   'payment_intent.payment_failed',
+  'payment_intent.processing',
   'payment_intent.canceled',
   'terminal.reader.action_failed',
   'terminal.reader.action_succeeded',
@@ -47,6 +54,16 @@ function migrate(db) {
       updated_at TEXT NOT NULL
     );
   `)
+  const columns = new Set(
+    db
+      .prepare('PRAGMA table_info(office_stripe_payments)')
+      .all()
+      .map((row) => row.name),
+  )
+  if (!columns.has('checkout_attempts'))
+    db.exec('ALTER TABLE office_stripe_payments ADD COLUMN checkout_attempts INTEGER NOT NULL DEFAULT 0')
+  if (!columns.has('attempt_window_started_at'))
+    db.exec('ALTER TABLE office_stripe_payments ADD COLUMN attempt_window_started_at TEXT')
 }
 
 function source(db, documentId) {
@@ -62,6 +79,23 @@ function source(db, documentId) {
 
 function token() {
   return randomBytes(32).toString('base64url')
+}
+
+function isNewClient(db, row) {
+  if (!row.client_id) return true
+  if (!db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_payment_ledger'").get()) return true
+  return !db
+    .prepare(
+      `SELECT 1 FROM office_payment_ledger l
+       JOIN office_documents d ON d.id=l.document_id
+       WHERE d.client_id=? AND d.id<>? AND l.kind='payment' AND l.state='succeeded' AND l.amount_cents>0
+       LIMIT 1`,
+    )
+    .get(row.client_id, row.id)
+}
+
+function requireThreeDSecure(db, row, amount) {
+  return amount >= 500000 || (amount >= 100000 && isNewClient(db, row))
 }
 
 export function createStripe(
@@ -95,6 +129,7 @@ export function createStripe(
     const payment = findByToken(value)
     if (
       !payment ||
+      held(db, payment?.document_id) ||
       (!['open', 'failed', 'expired'].includes(payment.state) &&
         !(payment.state === 'starting' && Date.parse(payment.updated_at) < Date.now() - 120000))
     )
@@ -110,6 +145,8 @@ export function createStripe(
   async function checkout(value) {
     const payment = findByToken(value)
     if (!payment) throw failure('Invalid payment link.', 404)
+    if (held(db, payment.document_id))
+      throw failure('This payment needs a quick verification before checkout can continue.', 409)
     if (isCollecting(db, payment.document_id)) throw failure('A card reader is collecting this invoice.', 409)
     // Reserve the invoice before awaiting Stripe, including across key rotation and restarts.
     if (
@@ -142,6 +179,20 @@ export function createStripe(
       if (prior.status === 'open') return checkoutResult(prior)
       if (prior.status !== 'expired') throw failure('This payment has already been submitted.', 409)
     }
+    // An invoice link can be retried safely, while repeated creation of new Checkout
+    // sessions is contained to limit card testing and intentional session churn.
+    const now = Date.now()
+    const windowStarted = Date.parse(payment.attempt_window_started_at || '')
+    const inWindow = Number.isFinite(windowStarted) && windowStarted > now - 60 * 60 * 1000
+    const attempts = inWindow ? Number(payment.checkout_attempts || 0) : 0
+    if (attempts >= 5)
+      throw failure('Too many new checkout attempts. Please wait one hour or contact Patrick.', 429)
+    const attempt = attempts + 1
+    db.prepare(
+      `UPDATE office_stripe_payments
+       SET checkout_attempts=?,attempt_window_started_at=?
+       WHERE id=? AND state='starting'`,
+    ).run(attempt, inWindow ? payment.attempt_window_started_at : iso(), payment.id)
     // A public invoice URL never grants access to another customer's stored payment methods.
     const customerId = syncClients && row.client_id ? await services.customer(row.client_id) : undefined
     const session = await stripe.checkout.sessions.create(
@@ -149,6 +200,12 @@ export function createStripe(
         mode: 'payment',
         branding_settings: checkoutBrand(origin),
         payment_method_types: ['card', 'us_bank_account', 'link'],
+        // Automatic prefers Financial Connections instant verification and retains
+        // microdeposits as a customer-safe fallback when instant verification is unavailable.
+        payment_method_options: {
+          us_bank_account: { verification_method: 'automatic' },
+          ...(requireThreeDSecure(db, row, amount) ? { card: { request_three_d_secure: 'any' } } : {}),
+        },
 
         line_items: [
           {
@@ -233,7 +290,7 @@ export function createStripe(
       })
     }
   }
-  function webhook(raw, signature) {
+  function webhook(raw, signature, onVerified = () => {}) {
     if (!webhookSecret) throw failure('Stripe webhook signing is not configured.', 503)
     let event
     try {
@@ -242,6 +299,8 @@ export function createStripe(
       throw failure('Invalid Stripe signature.')
     }
     db.prepare('INSERT OR REPLACE INTO office_stripe_health VALUES(1,?)').run(iso())
+    if (typeof event.livemode === 'boolean' && event.livemode !== expectedLive) return services.handle(event)
+    onVerified(event)
     if (!event.type.startsWith('checkout.') || event.data.object.mode === 'subscription')
       return services.handle(event)
     return applySession(event)

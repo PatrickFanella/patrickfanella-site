@@ -27,7 +27,7 @@ function fake() {
     checkout: {
       sessions: {
         async create(input) {
-          const id = 'cs_1'
+          const id = 'cs_' + (sessions.size + 1)
           sessions.set(id, { id, status: 'open', url: 'https://checkout.example/cs_1', ...input })
           return sessions.get(id)
         },
@@ -36,6 +36,7 @@ function fake() {
         },
       },
     },
+    sessions,
     webhooks: {
       constructEvent(raw) {
         return JSON.parse(Buffer.from(raw).toString())
@@ -58,6 +59,9 @@ test('creates an unguessable link, a precise checkout, and verified payment stat
   assert.deepEqual(stripe.describe(token), { number: '2026-001', balanceCents: 125000 })
   const checkout = await stripe.checkout(token)
   assert.equal(checkout, 'https://checkout.example/cs_1')
+  const request = client.sessions.get('cs_1')
+  assert.equal(request.payment_method_options.us_bank_account.verification_method, 'automatic')
+  assert.equal(request.payment_method_options.card.request_three_d_secure, 'any')
   assert.equal(await stripe.checkout(token), checkout)
   assert.equal(stripe.canMarkPaid(1), false)
   const accepted = stripe.webhook(
@@ -84,6 +88,34 @@ test('creates an unguessable link, a precise checkout, and verified payment stat
   assert.equal(stripe.status(1), 'paid')
   assert.equal(db.prepare('SELECT status FROM office_documents WHERE id=1').get().status, 'paid')
   assert.equal(stripe.describe(token), null)
+})
+
+test('contains repeated checkout creation and only verifies matching live-mode webhook events', async () => {
+  const db = database()
+  const client = fake()
+  const stripe = createStripe(db, {
+    client,
+    webhookSecret: 'whsec_test',
+    origin: 'https://patrickfanella.co',
+  })
+  const token = stripe.link(1).split('/').at(-1)
+  db.prepare(
+    "UPDATE office_stripe_payments SET checkout_attempts=5,attempt_window_started_at=?,state='expired' WHERE document_id=1",
+  ).run(new Date().toISOString())
+  await assert.rejects(stripe.checkout(token), /Too many new checkout attempts/)
+
+  let verified = 0
+  const event = {
+    id: 'evt_live',
+    livemode: false,
+    type: 'payment_intent.payment_failed',
+    data: { object: { id: 'pi_attempt', metadata: {} } },
+  }
+  stripe.webhook(Buffer.from(JSON.stringify(event)), 'signature', () => verified++)
+  assert.equal(verified, 1)
+  event.livemode = true
+  stripe.webhook(Buffer.from(JSON.stringify(event)), 'signature', () => verified++)
+  assert.equal(verified, 1)
 })
 
 test('ignores forged, stale and failed Stripe events', async () => {

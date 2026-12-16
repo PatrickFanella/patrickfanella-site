@@ -3,6 +3,7 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { documents } from './documents.mjs'
 import { ledger, recordPayment, remaining, rowsFor, syncCharge } from './ledger.mjs'
+import { flag } from './risk-store.mjs'
 
 async function fixture() {
   const db = new DatabaseSync(':memory:')
@@ -85,6 +86,11 @@ test('manual entries respect active Stripe collections and refunds keep a paid i
   const row = rowsFor(db, id).transactions[0]
   const service = {
     client: {
+      disputes: {
+        async list() {
+          return { data: [] }
+        },
+      },
       refunds: {
         count: 0,
         async create() {
@@ -118,6 +124,80 @@ test('manual entries respect active Stripe collections and refunds keep a paid i
     ),
     /valid refund/,
   )
+})
+
+test('refunds fail closed for disputes, holds, oversized amounts, and require an explicit large refund confirmation', async () => {
+  const { db, id } = await fixture()
+  recordPayment(db, {
+    documentId: id,
+    source: 'stripe',
+    method: 'card',
+    reference: 'pi_card_protected',
+    amountCents: 100000,
+    metadata: { paymentIntent: 'pi_card_protected', charge: 'ch_card_protected' },
+  })
+  const row = rowsFor(db, id).transactions[0]
+  const calls = []
+  const service = {
+    client: {
+      disputes: {
+        async list() {
+          return { data: [] }
+        },
+      },
+      refunds: {
+        async create(input) {
+          calls.push(input)
+          return { id: 're_protected', status: 'succeeded' }
+        },
+      },
+    },
+  }
+  flag(db, {
+    kind: 'Verify payment',
+    reference: 'review-refund',
+    documentId: id,
+    detail: 'Review this payment before refunding.',
+  })
+  await assert.rejects(
+    ledger(
+      db,
+      'ledger.refund',
+      { documentId: id, transactionId: row.id, amountCents: 100 },
+      { stripe: service, reauthenticate: async () => {} },
+    ),
+    /risk review/,
+  )
+  db.prepare('UPDATE office_risk SET resolved=? WHERE reference=?').run(Date.now(), 'review-refund')
+  await assert.rejects(
+    ledger(
+      db,
+      'ledger.refund',
+      { documentId: id, transactionId: row.id, amountCents: 100000 },
+      { stripe: service, reauthenticate: async () => {} },
+    ),
+    /Confirm/,
+  )
+  await assert.rejects(
+    ledger(
+      db,
+      'ledger.refund',
+      { documentId: id, transactionId: row.id, amountCents: 100001, confirmLargeRefund: true },
+      { stripe: service, reauthenticate: async () => {} },
+    ),
+    /valid refund/,
+  )
+  service.client.disputes.list = async () => ({ data: [{ id: 'dp_open', status: 'needs_response' }] })
+  await assert.rejects(
+    ledger(
+      db,
+      'ledger.refund',
+      { documentId: id, transactionId: row.id, amountCents: 100000, confirmLargeRefund: true },
+      { stripe: service, reauthenticate: async () => {} },
+    ),
+    /dispute/,
+  )
+  assert.equal(calls.length, 0)
 })
 
 test('syncCharge reconciles Terminal fees plus dashboard refunds and disputes without reopening invoices', async () => {
@@ -196,4 +276,35 @@ test('a payment reference cannot be reused for another invoice', async () => {
       }),
     /another invoice/,
   )
+})
+test('unknown Stripe refund outcome prevents a duplicate retry', async () => {
+  const { db, id } = await fixture()
+  recordPayment(db, {
+    documentId: id,
+    source: 'stripe',
+    method: 'card',
+    reference: 'pi_pending',
+    amountCents: 100000,
+    metadata: { charge: 'ch_pending' },
+  })
+  const input = { documentId: id, transactionId: rowsFor(db, id).transactions[0].id, amountCents: 40000 }
+  let calls = 0
+  const service = {
+    stripe: {
+      client: {
+        disputes: { list: async () => ({ data: [] }) },
+        refunds: {
+          create: async () => {
+            calls++
+            throw Error('timeout')
+          },
+        },
+      },
+    },
+    reauthenticate: async () => {},
+  }
+  await assert.rejects(ledger(db, 'ledger.refund', input, service), /timeout/)
+  await assert.rejects(ledger(db, 'ledger.refund', input, service), /review/)
+  assert.equal(calls, 1)
+  assert.equal(db.prepare('SELECT amount_cents FROM office_refund_reservations').get().amount_cents, 40000)
 })
