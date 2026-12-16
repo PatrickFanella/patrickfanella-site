@@ -41,6 +41,7 @@ for (const name of [
   'transactions.js',
   'terminal.js',
   'documents.js',
+  'composer.js',
   'payments.js',
   'contact.js',
   'projects.js',
@@ -319,7 +320,13 @@ export function office(
       const previous =
         action === 'docs.client.save' && input.id
           ? db.prepare('SELECT * FROM office_clients WHERE id=?').get(Number(input.id))
-          : null
+          : action === 'delivery.remember'
+            ? db
+                .prepare(
+                  'SELECT c.* FROM office_clients c JOIN office_documents d ON d.client_id=c.id WHERE d.id=?',
+                )
+                .get(Number(input.documentId))
+            : null
       const handler = new Map([
         ['contact', contact],
         ['billing', billing],

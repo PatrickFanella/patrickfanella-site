@@ -41,6 +41,11 @@ test('private actions require both factors, same origin and a revocable session'
     'time.list',
     'finance.summary',
     'delivery.send',
+    'delivery.preview',
+    'delivery.compose',
+    'delivery.test',
+    'delivery.history',
+    'delivery.remember',
     'delivery.reopen',
     'docs.list',
     'projects.list',
@@ -142,6 +147,8 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   for (const [key, value] of Object.entries({
     billingEmail: 'billing@example.test',
     billingContact: 'Accounts',
+    invoiceRecipientName: 'Alex Example',
+    invoiceRecipientEmail: 'alex@example.test',
     signerName: 'Example Person',
     signerTitle: 'Principal',
     entity: 'a test company',
@@ -191,6 +198,22 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
   await page.getByRole('button', { name: 'Download redacted PDF' }).click()
   assert.equal((await redactedDownload).suggestedFilename(), 'invoice-2026-001-redacted.pdf')
   assert.equal(await field('number').inputValue(), '2026-001')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Mark sent', exact: true }).click()
+  await page.getByRole('button', { name: 'Email invoice', exact: true }).click()
+  await field('to').waitFor()
+  assert.equal(await field('to').inputValue(), 'alex@example.test')
+  assert.match(await field('body').inputValue(), /Hi Alex,/)
+  await field('body').fill('Updated email body')
+  await page.frameLocator('iframe[title="Invoice email preview"]').getByText('Updated email body').waitFor()
+  await page.getByRole('button', { name: 'Send test to myself' }).click()
+  await dialog.getByText('Cancel').click()
+  await page.getByRole('button', { name: 'Send invoice', exact: true }).click()
+  await dialog.getByText(/alex@example.test/).waitFor()
+  await dialog.getByText('Cancel').click()
+  assert.equal(db.prepare('SELECT count(*) n FROM office_email_delivery_history').get().n, 0)
+  await page.getByRole('button', { name: 'Back to invoice' }).click()
+  assert.equal(await field('client.email').inputValue(), 'billing@example.test')
   await page.getByText('All documents').click()
   await page.getByText('New invoice').click()
   await page.getByLabel('Saved client').selectOption({ label: 'Test client' })

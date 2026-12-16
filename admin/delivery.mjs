@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import resume from '../src/content/resume.json' with { type: 'json' }
 import { documents } from './documents.mjs'
 import { forRendering } from './invoice-payments.mjs'
 import { remaining } from './ledger.mjs'
 import { isCollecting } from './terminal.mjs'
-import { addDays } from '../business/lib.mjs'
+import { initHistory, startHistory, finishHistory, history } from './mail-history.mjs'
+import { addDays, longDate } from '../business/lib.mjs'
 
 const fail = (message, status = 400) => {
   throw Object.assign(new Error(message), { status })
@@ -42,25 +43,56 @@ function hasLegacyPayments(data) {
   return Array.isArray(data.payments) && data.payments.length > 0
 }
 
-function invoice(db, id, needsRecipient = false) {
+function invoice(db, id) {
   const row = db
     .prepare(
-      `SELECT d.*,c.email client_email,c.attention client_attention,c.name client_name
+      `SELECT d.*,c.profile client_profile
       FROM office_documents d LEFT JOIN office_clients c ON c.id=d.client_id WHERE d.id=?`,
     )
     .get(Number(id))
   if (!row || row.type !== 'invoice' || row.status !== 'sent') fail('Choose a sent invoice.', 404)
   const data = JSON.parse(row.data)
-  const recipient = String(data.client?.email || clientEmail(row.client_email))
-    .trim()
-    .toLowerCase()
-  if (needsRecipient && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient))
-    fail('Add a valid billing email before sending this invoice.')
-  return { row, data, recipient }
+  return { row, data }
 }
 
-function clientEmail(value) {
-  return value || ''
+function field(value, label, limit, multiline = false) {
+  const result = String(value ?? '').trim()
+  if (result.length > limit || (!multiline && /[\x00-\x1f\x7f]/.test(result)))
+    fail('Check the ' + label + '.')
+  return result
+}
+
+function address(value) {
+  const email = field(value, 'email address', 254).toLowerCase()
+  if (!/^[^\s,;<>@]+@[^\s,;<>@]+\.[^\s,;<>@]+$/.test(email)) fail('Enter a valid billing email address.')
+  return email
+}
+
+function recipients(input, test) {
+  if (test) return { recipient: address(resume.email), cc: [], bcc: [] }
+  const recipient = address(input.to)
+  const list = (value) =>
+    String(value || '')
+      .split(/[,;]/)
+      .filter((v) => v.trim())
+      .map(address)
+  const cc = list(input.cc),
+    bcc = list(input.bcc)
+  if (input.bccSelf === true) bcc.push(address(resume.email))
+  const all = [recipient, ...cc, ...bcc]
+  if (all.length > 20) fail('Choose at most 20 recipients.')
+  if (new Set(all).size !== all.length) fail('List each recipient only once across To, CC and BCC.')
+  return { recipient, cc, bcc }
+}
+
+function version(row, balance) {
+  return createHash('sha256')
+    .update(JSON.stringify([row.id, row.data, row.updated_at, row.client_profile, balance]))
+    .digest('hex')
+}
+function checkVersion(expected, actual) {
+  if (expected !== actual)
+    fail('The invoice, balance or billing contact changed. Reopen the email to review it.', 409)
 }
 
 function paymentLink(db, row, data, { stripe, paymentKey, origin }) {
@@ -73,11 +105,11 @@ function paymentLink(db, row, data, { stripe, paymentKey, origin }) {
   return null
 }
 
-async function email({ recipient, subject, html, text, attachment }) {
+export async function email({ recipient, cc, bcc, subject, html, text, attachment }, request = fetch) {
   const key = process.env.BREVO_API_KEY
   const sender = process.env.CONTACT_NOTIFICATION_FROM
   if (!key || !sender) return false
-  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+  const response = await request('https://api.brevo.com/v3/smtp/email', {
     method: 'POST',
     signal: AbortSignal.timeout(8_000),
     headers: { 'api-key': key, 'content-type': 'application/json' },
@@ -85,29 +117,61 @@ async function email({ recipient, subject, html, text, attachment }) {
       sender: { email: sender, name: 'Patrick Fanella' },
       replyTo: { email: resume.email, name: 'Patrick Fanella' },
       to: [{ email: recipient }],
+      cc: cc.length ? cc.map((email) => ({ email })) : undefined,
+      bcc: bcc.length ? bcc.map((email) => ({ email })) : undefined,
       subject,
       htmlContent: html,
       textContent: text,
       attachment: [{ name: attachment.name, content: attachment.content.toString('base64') }],
     }),
   })
-  return response.ok
+  if (response.status >= 500 || response.status === 408) throw new Error('Brevo delivery outcome uncertain.')
+  if (!response.ok) return false
+  const result = await response.json().catch(() => ({}))
+  return { messageId: result?.messageId }
 }
 
-function message(data, dueCents, link) {
-  const number = String(data.number || 'Invoice')
+function message(data, dueCents, link, input) {
+  const number = String(data.number)
   const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     dueCents / 100,
   )
   const due = data.due || addDays(data.issued, data.paymentTermsDays ?? data.terms?.paymentTermsDays ?? 0)
+  const first = field(input.name, 'recipient name', 150).split(/\s+/)[0]
+  const project = String(data.reference || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+  const subject = field(
+    input.subject ??
+      'Invoice ' + number + (project ? ' — ' + project.slice(0, 150) : ' from Patrick Fanella'),
+    'subject',
+    240,
+  )
+  const greeting = first ? 'Hi ' + first + ',' : 'Hello,'
+  const intro =
+    "I've attached invoice " +
+    number +
+    (project ? ' for ' + project : '') +
+    (data.agreement ? ', under our consulting agreement dated ' + longDate(data.agreement) : '') +
+    '.'
+  const body = field(input.body ?? greeting + '\n\n' + intro, 'message', 8000, true)
+  const methods = data.payment?.stripe ? 'You can pay securely by ACH bank transfer or card.' : ''
+  const closing = field(
+    input.closing ?? 'Please let me know if you have any questions or need anything else for processing.',
+    'closing',
+    2000,
+    true,
+  )
   const action = link
-    ? `<p style="margin:28px 0"><a href="${esc(link)}" style="background:#7ea4ff;color:#10131e;padding:14px 20px;border-radius:8px;text-decoration:none;font-weight:700">View invoice and pay securely</a></p>`
+    ? `<p>${methods}</p><p style="margin:28px 0"><a href="${esc(link)}" style="display:inline-block;background:#7ea4ff;color:#10131e;padding:14px 20px;border-radius:8px;text-decoration:none;font-weight:700">View invoice and pay securely</a></p>`
     : ''
-  return {
-    subject: `Invoice ${number} from Patrick Fanella`,
-    text: `Hello ${data.client?.attention || data.client?.name || ''},\n\nAttached is invoice ${number} for ${currency}, due ${due}.${link ? `\n\nView invoice and pay securely: ${link}` : ''}\n\nPlease reply to this email with any billing questions.\n\nPatrick Fanella`,
-    html: `<main style="max-width:600px;margin:0 auto;background:#10131e;color:#f4f0e8;padding:32px;font:16px/1.5 Arial,sans-serif"><p style="color:#ff9150;font-weight:700;letter-spacing:.08em">PATRICK FANELLA</p><h1 style="font-size:28px">Invoice ${esc(number)}</h1><p>Attached is your invoice for <strong>${esc(currency)}</strong>, due ${esc(due)}.</p>${action}<p style="color:#c2c5d0">Please reply to this email with any billing questions.</p></main>`,
-  }
+  const text = `${body}\n\nInvoice ${number}\nAmount due: ${currency}\nDue: ${due}\n\n${link ? methods + '\nView invoice and pay securely: ' + link + '\n\n' : ''}${closing}\n\nThanks,\nPatrick Fanella\n${resume.email}\nhttps://patrickfanella.co`
+  const html = `<main style="max-width:600px;margin:0 auto;background:#10131e;color:#f4f0e8;padding:24px;font:16px/1.55 Arial,sans-serif;overflow-wrap:anywhere">
+    <p style="color:#ff9150;font-weight:700;letter-spacing:.08em">PATRICK FANELLA</p>
+    <p>${esc(body).replace(/\r?\n/g, '<br>')}</p>
+    <div style="background:#20283b;padding:18px;border-radius:8px">Invoice ${esc(number)}<br><strong style="font-size:24px">${currency}</strong><br>Due ${esc(longDate(due))}</div>
+    ${action}<p>${esc(closing).replace(/\r?\n/g, '<br>')}</p><p>Thanks,<br><strong>Patrick Fanella</strong><br><a style="color:#a8c4ff" href="mailto:${esc(resume.email)}">${esc(resume.email)}</a><br><a style="color:#a8c4ff" href="https://patrickfanella.co">patrickfanella.co</a></p></main>`
+  return { subject, body, closing, text, html }
 }
 
 export async function delivery(
@@ -118,13 +182,15 @@ export async function delivery(
 ) {
   setup(db)
   if (!String(action).startsWith('delivery.')) fail('Unknown delivery action.', 404)
-  const wantsSend = action === 'delivery.send'
-  let { row, data, recipient } = invoice(db, input.documentId, wantsSend)
-  const originalUpdatedAt = row.updated_at
-  let link
-  if (action === 'delivery.link' || wantsSend)
-    link = paymentLink(db, row, data, { stripe, paymentKey, origin })
-  if (action === 'delivery.link') return { link }
+  initHistory(db)
+  const documentId = Number(input.documentId)
+  if (action === 'delivery.history') {
+    if (!db.prepare("SELECT 1 FROM office_documents WHERE id=? AND type='invoice'").get(documentId))
+      fail('Invoice unavailable.', 404)
+    return history(db, documentId, input.refresh === true)
+  }
+  let { row, data } = invoice(db, documentId)
+  if (action === 'delivery.link') return { link: paymentLink(db, row, data, { stripe, paymentKey, origin }) }
   if (action === 'delivery.reopen') {
     if (!reauthenticate) fail('Verify your identity before reopening an invoice.', 403)
     await reauthenticate()
@@ -167,66 +233,139 @@ export async function delivery(
       if (db.isTransaction) db.exec('ROLLBACK')
       throw error
     }
+    delete row.client_profile
     return { document: { ...row, data, status: 'draft' } }
   }
-  if (!wantsSend) fail('Unknown delivery action.', 404)
+  const profile = JSON.parse(row.client_profile || '{}')
+  const balance = remaining(db, documentId)
+  const currentVersion = version(row, balance)
+  if (action !== 'delivery.compose') checkVersion(input.version, currentVersion)
+  if (action === 'delivery.remember') {
+    if (!row.client_id) fail('Link a saved client first.')
+    profile.invoiceRecipientEmail = address(input.to)
+    profile.invoiceRecipientName = field(input.name, 'recipient name', 150)
+    const updated = db
+      .prepare('UPDATE office_clients SET profile=?,updated_at=? WHERE id=? AND profile=?')
+      .run(JSON.stringify(profile), new Date().toISOString(), row.client_id, row.client_profile)
+    if (!updated.changes) fail('Client changed. Reload and try again.', 409)
+    return { version: version(invoice(db, documentId).row, balance) }
+  }
+  const test = action === 'delivery.test'
+  const sending = test || action === 'delivery.send'
+  if (!sending && !['delivery.compose', 'delivery.preview'].includes(action))
+    fail('Unknown delivery action.', 404)
+  if (balance < 1) fail('This invoice no longer has a balance due.', 409)
+  const link = paymentLink(db, row, data, { stripe, paymentKey, origin })
+  if (action === 'delivery.compose') {
+    // A general office contact or contract signer is not necessarily the invoice recipient.
+    const to = row.client_id ? profile.invoiceRecipientEmail || '' : data.client?.email || ''
+    const name = row.client_id ? profile.invoiceRecipientName || '' : data.client?.attention || ''
+    const contacts = hasTable(db, 'office_client_risk_profiles')
+      ? JSON.parse(
+          db
+            .prepare('SELECT billing_contacts FROM office_client_risk_profiles WHERE client_id=?')
+            .get(row.client_id)?.billing_contacts || '[]',
+        ).filter((x) => x.email)
+      : []
+    const { subject, body, closing, html } = message(data, balance, link, { name })
+    return {
+      to,
+      name,
+      cc: '',
+      bcc: '',
+      bccSelf: false,
+      subject,
+      body,
+      closing,
+      html,
+      contacts,
+      version: currentVersion,
+      deliveryState: db
+        .prepare('SELECT state FROM office_invoice_delivery WHERE document_id=?')
+        .get(documentId)?.state,
+      self: resume.email,
+      clientId: row.client_id,
+      ...(await history(db, documentId)),
+    }
+  }
+  const { subject, body, html, text } = message(data, balance, link, input)
+  if (action === 'delivery.preview') return { html, body }
+  if (!subject || !body) fail('Enter a subject and message.')
+  const { recipient, cc, bcc } = recipients(input, test)
   if (!reauthenticate) fail('Verify your identity before sending an invoice.', 403)
   await reauthenticate()
-  ;({ row, data, recipient } = invoice(db, input.documentId, true))
-  if (row.updated_at !== originalUpdatedAt)
-    fail('This invoice changed while identity verification was in progress. Review it and try again.', 409)
-  link = paymentLink(db, row, data, { stripe, paymentKey, origin })
-  const existing = db.prepare('SELECT * FROM office_invoice_delivery WHERE document_id=?').get(row.id)
-  if (existing?.state === 'sent')
-    fail(
-      'This invoice has already been emailed. Download the PDF or create a replacement invoice if it needs changes.',
-      409,
-    )
-  if (existing?.state === 'sending')
-    fail('This invoice is already being sent. Check delivery before trying again.', 409)
-  if (existing?.state === 'unknown')
-    fail(
-      'The prior email request has an unknown outcome. Check the recipient inbox and Brevo activity before any resend.',
-      409,
-    )
-  const id = existing?.id || randomUUID()
+  const checkCurrent = () =>
+    checkVersion(input.version, version(invoice(db, documentId).row, remaining(db, documentId)))
+  checkCurrent()
+  const id = randomUUID()
   const stamp = new Date().toISOString()
-  db.prepare(
-    `INSERT INTO office_invoice_delivery(document_id,id,recipient,state,created_at,error)
-    VALUES(?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET state=excluded.state,recipient=excluded.recipient,error=''`,
-  ).run(row.id, id, recipient, 'sending', stamp, '')
+  if (!test) {
+    const existing = db.prepare('SELECT state FROM office_invoice_delivery WHERE document_id=?').get(row.id)
+    if (existing?.state === 'sent') fail('This invoice has already been emailed.', 409)
+    if (existing?.state === 'sending') fail('This invoice is already being sent.', 409)
+    if (existing?.state === 'unknown')
+      fail('The prior email has an unknown outcome. Check Brevo before resending.', 409)
+    const reserved = db
+      .prepare(
+        `INSERT INTO office_invoice_delivery(document_id,id,recipient,state,created_at,error)
+      VALUES(?,?,?,?,?,?) ON CONFLICT(document_id) DO UPDATE SET id=excluded.id,state=excluded.state,recipient=excluded.recipient,created_at=excluded.created_at,error=''
+      WHERE office_invoice_delivery.state='failed'`,
+      )
+      .run(documentId, id, recipient, 'sending', stamp, '')
+    if (!reserved.changes) fail('Invoice delivery already started.', 409)
+  }
+  const title = (test ? '[TEST] ' : '') + subject
+  let attempt,
+    submitted = false
+  function finish(state, messageId) {
+    if (!test)
+      db.prepare(
+        'UPDATE office_invoice_delivery SET state=?,sent_at=?,error=? WHERE document_id=? AND id=?',
+      ).run(
+        state,
+        state === 'sent' ? new Date().toISOString() : null,
+        state === 'sent' ? '' : state,
+        documentId,
+        id,
+      )
+    if (attempt != null) finishHistory(db, attempt, state, messageId)
+  }
   try {
-    const dueCents = remaining(db, row.id)
-    if (dueCents < 1) fail('This invoice no longer has a balance due.', 409)
+    attempt = startHistory(db, {
+      documentId,
+      recipient,
+      cc: cc.join(', '),
+      bcc: bcc.join(', '),
+      subject: title,
+      kind: test ? 'test' : 'invoice',
+    })
     const pdf = await documents(
       db,
       'docs.pdf',
-      { id: row.id },
+      { id: documentId },
       { paymentKey, stripe, reauthenticate: async () => {} },
     )
     const content = Buffer.from(await pdf.arrayBuffer())
-    const note = message(data, dueCents, link)
-    if (
-      !(await send({
-        recipient,
-        ...note,
-        attachment: { name: `invoice-${data.number || row.id}.pdf`, content },
-      }))
-    )
-      throw fail('Invoice email could not be accepted by Brevo. No delivery was recorded.', 503)
-    db.prepare(
-      'UPDATE office_invoice_delivery SET state=?,sent_at=?,error=? WHERE document_id=? AND id=?',
-    ).run('sent', new Date().toISOString(), '', row.id, id)
+    checkCurrent()
+    submitted = true
+    const result = await send({
+      recipient,
+      cc,
+      bcc,
+      subject: title,
+      html,
+      text,
+      attachment: { name: `invoice-${data.number || documentId}.pdf`, content },
+    })
+    if (!result) {
+      submitted = false
+      fail('Invoice email could not be accepted by Brevo.', 503)
+    }
+    finish('sent', result.messageId)
     return { sent: true, recipient, link }
   } catch (error) {
-    // A timeout/abort can occur after Brevo accepts the request; never retry it automatically.
-    const known = Number.isInteger(error?.status)
-    db.prepare('UPDATE office_invoice_delivery SET state=?,error=? WHERE document_id=? AND id=?').run(
-      known ? 'failed' : 'unknown',
-      String(error.message || '').slice(0, 500),
-      row.id,
-      id,
-    )
+    finish(submitted ? 'unknown' : 'failed')
+    if (submitted) fail('Email has an unknown outcome. Check Brevo activity before retrying.', 503)
     throw error
   }
 }
