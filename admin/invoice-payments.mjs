@@ -26,6 +26,8 @@ export function forRendering(db, key, data, reveal = false) {
     ? getPaymentVersion(db, key, options.version, reveal && (options.includeBank || options.includeWire))
     : {}
   const lines = []
+  const paymentLabels = {}
+  if (options.ach || options.wire) paymentLabels[0] = 'Direct bank transfer'
   if (options.ach) {
     if (options.includeBank) {
       if (!saved.account || !saved.routing) invalid('Save your bank account before including ACH details.')
@@ -35,10 +37,8 @@ export function forRendering(db, key, data, reveal = false) {
         'Routing number  ' + saved.routing,
         'Account number  ' + saved.account,
       )
-    } else lines.push('ACH transfer. Please contact me separately for bank details.')
+    } else lines.push('Please contact me separately for ACH instructions.')
   }
-  if (options.check)
-    lines.push(saved.holder ? 'Make checks payable to ' + saved.holder + '.' : 'Payment by check accepted.')
   if (options.online && !saved.link) invalid('Save an online payment link first.')
   if (options.wire) {
     if (options.includeWire) {
@@ -53,10 +53,15 @@ export function forRendering(db, key, data, reveal = false) {
       if (saved.wireInstructions) lines.push(saved.wireInstructions)
     } else lines.push('Domestic wire transfer. Please contact me separately for wire instructions.')
   }
+  if (options.check) {
+    paymentLabels[lines.length] = 'Check'
+    lines.push(saved.holder ? 'Make checks payable to ' + saved.holder + '.' : 'Payment by check accepted.')
+  }
   if (saved.instructions) lines.push(...saved.instructions.split('\n').filter(Boolean))
-  if (options.notice)
-    lines.push(
-      'Please verify any change to payment instructions using a phone number you already have for me.',
-    )
-  return { ...data, paymentInstructions: lines, paymentLink: options.online ? saved.link : undefined }
+  return {
+    ...data,
+    paymentLabels,
+    paymentInstructions: lines,
+    paymentLink: options.online ? saved.link : undefined,
+  }
 }
