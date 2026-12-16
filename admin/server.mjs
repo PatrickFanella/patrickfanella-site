@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto'
+import { initializeRisk, assess, flag, sendAlerts, riskSummary, resolveRisk } from './risk-store.mjs'
+import { riskClients } from './risk-clients.mjs'
 import { createServer } from 'node:http'
 import { readFileSync, mkdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
@@ -24,6 +27,8 @@ for (const name of [
   'brand-navy.png',
   'brand-light.png',
   'office.js',
+  'risk.js',
+  'risk-clients.js',
   'stripe.js',
   'embedded.js',
   'portal.js',
@@ -83,6 +88,24 @@ async function readJson(req, limit) {
   fail(400, 'Expected a JSON object.')
 }
 
+async function expirePaused(db, stripe, id) {
+  const session = db
+    .prepare("SELECT session_id FROM office_stripe_payments WHERE document_id=? AND state='open'")
+    .get(id)?.session_id
+  if (!session) return
+  try {
+    await stripe.client.checkout.sessions.expire(session)
+  } catch {
+    flag(db, {
+      kind: 'Check active Checkout session',
+      reference: session,
+      documentId: id,
+      detail:
+        'New starts are paused. Verify the existing session in Stripe because expiration could not be confirmed.',
+    })
+  }
+}
+
 export function office(
   db,
   credentials,
@@ -93,6 +116,8 @@ export function office(
   testConnection = stripeConnection(testDb, paymentKey, origin, undefined, true),
 ) {
   const initialized = Promise.all([documents(db, 'docs.clients'), documents(testDb, 'docs.clients')])
+  initializeRisk(db)
+  initializeRisk(testDb)
   const auth = authentication(db, credentials)
   const attempts = new Map()
   function limit(key, max) {
@@ -142,7 +167,12 @@ export function office(
       if (payPath === '/pay/webhook' && req.method === 'POST') {
         if (!stripe) fail(404, 'Checkout unavailable.')
         const raw = await rawBody(req, 512 * 1024)
-        await stripe.webhook(raw, req.headers['stripe-signature'])
+        const storage = sandbox ? testDb : db
+        let pause
+        await stripe.webhook(raw, req.headers['stripe-signature'], (event) => {
+          if (event.livemode === !sandbox) pause = assess(storage, event)
+        })
+        if (pause) await expirePaused(storage, stripe, pause)
         return json({ received: true })
       }
       const payment = payPath.match(/^\/pay\/([A-Za-z0-9_-]{32,128})$/)
@@ -208,6 +238,15 @@ export function office(
       const storage = test ? testDb : db,
         selected = test ? testConnection : connection
       const provider = selected.service
+      if (action === 'risk.summary') return json(riskSummary(db))
+      if (action === 'risk.resolve') {
+        await reauthenticate()
+        return json(resolveRisk(db, input))
+      }
+      if (action.startsWith('risk.client') || action.startsWith('risk.evidence')) {
+        const result = await riskClients(db, action, input)
+        return result instanceof Response ? await respond(result) : json(result)
+      }
       if (action === 'stripe.info') return json(selected.info())
       if (action === 'stripe.settings') return json(selected.settings())
       if (action === 'stripe.connect' || action === 'stripe.disconnect') {
@@ -260,8 +299,21 @@ export function office(
       if (action === 'payments.save' || action === 'payments.reveal') await reauthenticate()
       if (action === 'payments.save' && input.settings?.defaults?.stripe && !stripe)
         fail(400, 'Connect Stripe before enabling checkout.')
-      if (['payments.get', 'payments.save', 'payments.reveal'].includes(action))
-        return json({ ...payments(db, action, input, paymentKey), stripeReady: !!stripe })
+      if (['payments.get', 'payments.save', 'payments.reveal'].includes(action)) {
+        const updated = payments(db, action, input, paymentKey)
+        if (action === 'payments.save')
+          flag(db, {
+            kind: 'Payment settings changed',
+            reference: randomUUID(),
+            detail: 'Confirm the change to invoice payment instructions.',
+            review: false,
+          })
+        return json({ ...updated, stripeReady: !!stripe })
+      }
+      const previous =
+        action === 'docs.client.save' && input.id
+          ? db.prepare('SELECT * FROM office_clients WHERE id=?').get(Number(input.id))
+          : null
       const handler = new Map([
         ['contact', contact],
         ['docs', documents],
@@ -277,6 +329,21 @@ export function office(
         stripe: provider,
         origin,
       })
+      const current = previous && db.prepare('SELECT * FROM office_clients WHERE id=?').get(previous.id)
+      if (
+        previous &&
+        ['name', 'email', 'address', 'attention', 'profile'].some((k) => previous[k] !== current[k])
+      ) {
+        if (db.prepare("SELECT 1 FROM sqlite_master WHERE name='office_client_risk_profiles'").get())
+          db.prepare(
+            'UPDATE office_client_risk_profiles SET verified=0,verified_at=NULL WHERE client_id=?',
+          ).run(previous.id)
+        flag(db, {
+          kind: 'Billing details changed',
+          reference: randomUUID(),
+          detail: 'Verify the new details for client ' + previous.id + ' using a known contact.',
+        })
+      }
       if (!(result instanceof Response)) return json(result)
       return await respond(result)
     } catch (error) {
@@ -295,6 +362,16 @@ export function office(
       json({ error: 'Could not complete that request. Check the office service.' }, 500)
     }
   })
+  let notifying = false
+  server.alerts = async () => {
+    if (notifying) return
+    notifying = true
+    try {
+      await sendAlerts(db, sendMail, origin)
+    } finally {
+      notifying = false
+    }
+  }
   let working = false
   server.maintenance = async () => {
     if (working) return
@@ -332,6 +409,7 @@ if (import.meta.main) {
   if (key && key.length !== 32) throw new Error('The payment key must contain 32 random bytes.')
   const sandbox = new DatabaseSync(join(dir, 'stripe-sandbox.sqlite'))
   const server = office(db, JSON.parse(readFileSync(file, 'utf8')), origin, key, undefined, sandbox)
+  setInterval(() => server.alerts().catch(() => console.error('Office alert delivery failed')), 60000).unref()
   setInterval(
     () => server.maintenance().catch(() => console.error('Office payment maintenance failed')),
     15 * 60 * 1000,

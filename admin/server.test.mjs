@@ -237,6 +237,7 @@ test('phone browser signs in, opens a proposal from a submitted inquiry and sign
     'Inquiries',
     'Stripe',
     'Transactions',
+    'Fraud & risk',
     'Collect',
     'Client portals',
     'Payments',

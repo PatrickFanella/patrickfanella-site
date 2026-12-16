@@ -115,6 +115,14 @@ export async function renderTransactions(root, api) {
             const amount = window.prompt(`Refund amount, up to ${money(row.amountCents)}`)
             const amountCents = Math.round(Number(amount) * 100)
             if (!Number.isSafeInteger(amountCents) || amountCents < 1 || amountCents > row.amountCents) return
+            const large = amountCents >= 100000
+            if (
+              large &&
+              !window.confirm(
+                `Confirm refund of ${money(amountCents)} to the original ${row.method} payment method. This cannot be sent to another account.`,
+              )
+            )
+              return
             const confirmation = await requestVerification({
               title: 'Issue Stripe refund',
               message: `${sandboxMode ? 'Sandbox' : 'Live'} refund of ${money(amountCents)} on invoice ${entry.invoice.number} for ${entry.invoice.clientName}.`,
@@ -124,6 +132,7 @@ export async function renderTransactions(root, api) {
               documentId: entry.invoice.id,
               transactionId: row.id,
               amountCents,
+              confirmLargeRefund: large,
               sandbox: sandboxMode,
               ...confirmation,
             })

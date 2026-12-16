@@ -54,8 +54,8 @@ export function checkoutPage(res, invoice, received = false, { embedded = false,
                       ? html`<p class="invoice-label">Amount due</p>
                           <p class="amount">${money(invoice.balanceCents)} <small>USD</small></p>
                           <p class="lead">
-                            Check the invoice number and balance against your PDF. Continue to Stripe to pay
-                            by US bank account or card.
+                            Check the invoice number and balance against your PDF. For larger invoices, a US
+                            bank account is usually the lowest-cost option. Card payment is also available.
                           </p>
                           <form method="post"><button>Continue to Stripe →</button></form>
                           <p role="status"></p>

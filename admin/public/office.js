@@ -1,3 +1,4 @@
+import { renderRisk } from './risk.js'
 import { renderPortal } from './portal.js'
 import { renderTerminal } from './terminal.js'
 import { renderTransactions } from './transactions.js'
@@ -60,6 +61,7 @@ async function openSection() {
   pending = undefined
   try {
     if (section === 'projects') await renderProjects(root, api)
+    else if (section === 'risk') await renderRisk(root, api)
     else if (section === 'portal') await renderPortal(root, api)
     else if (section === 'transactions') await renderTransactions(root, api)
     else if (section === 'terminal') await renderTerminal(root, api, lead?.id)
