@@ -16,7 +16,13 @@ import { projects } from './projects.mjs'
 const files = new Map()
 for (const name of [
   'index.html',
+  'receipt.html',
+  'receipt.js',
   'office.css',
+  'payment.css',
+  'brand-icon.png',
+  'brand-navy.png',
+  'brand-light.png',
   'office.js',
   'stripe.js',
   'embedded.js',
@@ -43,7 +49,13 @@ for (const [name, font] of [
     ),
   )
 }
-const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', woff2: 'font/woff2' }
+const types = {
+  png: 'image/png',
+  html: 'text/html',
+  css: 'text/css',
+  js: 'text/javascript',
+  woff2: 'font/woff2',
+}
 const cookie = (token) =>
   `__Host-office=${token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${token ? 28800 : 0}`
 const fail = (status, message) => {

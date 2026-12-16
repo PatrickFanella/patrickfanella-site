@@ -102,11 +102,18 @@ function publicPage(client, invoices, portalToken) {
     ? invoices
         .map(
           (invoice) =>
-            `<article><h2>${escape(invoice.number)}</h2><p>Issued ${escape(invoice.issued)} · Due ${escape(invoice.due)}</p><p><strong>${escape(money(invoice.remainingCents))} due</strong></p><p>${invoice.paymentUrl ? `<a href="${escape(invoice.paymentUrl)}">Pay online</a> · ` : ''}<a href="/pay/portal/${portalToken}/invoice/${invoice.id}.pdf">${invoice.status === 'paid' ? 'Download paid invoice and receipt' : 'Download invoice'}</a></p>${invoice.receipts.length ? `<h3>Payment history</h3><ul>${invoice.receipts.map((receipt) => `<li>${escape(receipt.receivedAt.slice(0, 10))} · ${escape(receipt.method)} · ${escape(money(receipt.amountCents))}</li>`).join('')}</ul>` : ''}</article>`,
+            `<article class="portal-invoice">
+            <div class="invoice-heading"><h2>${escape(invoice.number)}</h2><span class="status-pill${invoice.status === 'paid' ? ' is-paid' : ''}">${escape(invoice.status)}</span></div>
+            <p>Issued ${escape(invoice.issued)} · Due ${escape(invoice.due)}</p><p class="balance"><strong>${escape(money(invoice.remainingCents))} due</strong></p><div class="invoice-actions">${invoice.paymentUrl ? `<a class="button-link" href="${escape(invoice.paymentUrl)}">Pay online</a>` : ''}<a class="text-link" href="/pay/portal/${portalToken}/invoice/${invoice.id}.pdf">${invoice.status === 'paid' ? 'Download paid invoice and receipt' : 'Download invoice'}</a></div>
+            ${invoice.receipts.length ? `<details open><summary>Payment history</summary><ul class="receipt-list">${invoice.receipts.map((receipt) => `<li>${escape(receipt.receivedAt.slice(0, 10))} · ${escape(receipt.method)} · ${escape(money(receipt.amountCents))}</li>`).join('')}</ul></details>` : ''}</article>`,
         )
         .join('')
     : '<p>There are no invoices available in this portal.</p>'
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Client portal · Patrick Fanella</title><style>body{margin:0;background:#10131e;color:#f4f0e8;font:17px/1.5 system-ui}main{width:min(92%,48rem);margin:0 auto;padding:3rem 0}a{color:#7ea4ff}article{border:1px solid #ffffff24;padding:1.2rem;margin:1rem 0}h1,h2{margin:.1rem 0}.muted{color:#c2c5d0}</style><main><p class="muted">PATRICK FANELLA</p><h1>Invoices for ${escape(client.name)}</h1><p class="muted">This link is private. Please do not forward it.</p>${rows}</main></html>`
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>Client portal · Patrick Fanella</title><link rel="stylesheet" href="/admin/payment.css">
+  <main class="portal-page"><div class="portal-shell">
+  <header class="payment-brand"><img src="/admin/brand-icon.png" width="48" height="48" alt=""><p class="eyebrow">Patrick Fanella</p></header>
+  <section class="portal-intro"><h1>Invoices for ${escape(client.name)}</h1><p>This link is private. Please do not forward it.</p></section>
+  <div class="portal-invoices">${rows}</div></div></main></html>`
 }
 
 function portalSummary(db, clientId, origin) {
@@ -276,7 +283,7 @@ export async function publicPortal(db, path, { stripe, origin = '', paymentKey }
       'content-type': 'text/html; charset=utf-8',
       'cache-control': 'private, no-store',
       'content-security-policy':
-        "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       'referrer-policy': 'no-referrer',
       'x-robots-tag': 'noindex, nofollow',
     },

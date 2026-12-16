@@ -28,6 +28,10 @@ export async function renderStripe(root, api) {
     <span class="status">${state.connected ? 'Connected' : 'Not connected'} · ${mode}</span></div>
     <p>${sandbox ? 'Test payments use a separate database and sample invoices. No real money moves.' : 'This environment accepts real payments. Select Stripe on an invoice and mark it sent before exporting its payment link.'}</p>
     <p role="status"></p><div id="operations" class="row"></div><div id="health"></div>
+    <details><summary>Branding for Stripe emails and receipts</summary>
+    <p>Checkout uses the site’s colors and wordmark. For Stripe’s own emails and receipts, download the files below and upload them in <a target="_blank" rel="noreferrer" href="https://dashboard.stripe.com/account/branding">Stripe Branding</a>.</p>
+    <div class="row"><a download href="/admin/brand-icon.png">PF icon</a><a download href="/admin/brand-navy.png">Navy logo</a><a download href="/admin/brand-light.png">Light logo</a></div>
+    <p>Use navy <code>#10131E</code> for the background and blue <code>#7EA4FF</code> for buttons. Preview both email and receipt layouts before saving.</p></details>
     <details ${state.connected ? '' : 'open'}><summary>${state.connected ? 'Manage keys and checkout' : 'Connect ' + mode + ' account'}</summary>
     <ol><li>Use the matching environment in the <a href="${base}apikeys" rel="noreferrer" target="_blank">Stripe Dashboard</a>. Enable cards, US bank accounts and Link. Stripe Link lets a payer save details with Stripe and authenticate on a return visit.</li>
     <li>Create a restricted key with write access to Checkout Sessions and Webhook Endpoints. Connecting registers signed notifications for this environment.</li>

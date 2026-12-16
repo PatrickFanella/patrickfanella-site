@@ -338,3 +338,116 @@ dialog.verification .panel {
     font-size: 0.91rem;
   }
 }
+
+body.receipt-page {
+  width: min(92%, 42rem);
+  margin: 0 auto;
+  padding: clamp(1.25rem, 5vw, 4rem) 0;
+  background: #10131e;
+  color: #f4f0e8;
+}
+.receipt {
+  border: 1px solid rgb(243 239 230 / 0.2);
+  background: #121827;
+  padding: clamp(1.25rem, 5vw, 3rem);
+  box-shadow: 0 1.5rem 5rem rgb(0 0 0 / 0.25);
+}
+.receipt-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+  border-bottom: 3px solid #7ea4ff;
+  padding-bottom: 1rem;
+}
+.receipt-brand img {
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.4rem;
+}
+.receipt-brand p,
+.receipt-note {
+  margin: 0.15rem 0;
+  color: #c2c5d0;
+}
+.receipt-title {
+  margin: 2.25rem 0 0.35rem;
+}
+.receipt-amount {
+  overflow-wrap: anywhere;
+  font:
+    800 clamp(2.6rem, 12vw, 4.5rem)/0.9 Display,
+    Impact,
+    sans-serif;
+  letter-spacing: -0.03em;
+  color: #f4f0e8;
+  margin: 1.4rem 0 2.25rem;
+}
+.receipt-details {
+  display: grid;
+  grid-template-columns: minmax(7rem, 0.7fr) 1fr;
+  gap: 0.7rem 1rem;
+  margin: 0;
+  border-top: 1px solid rgb(243 239 230 / 0.16);
+  border-bottom: 1px solid rgb(243 239 230 / 0.16);
+  padding: 1.2rem 0;
+}
+.receipt-details dt {
+  font-weight: 700;
+  color: #c2c5d0;
+}
+.receipt-details dd {
+  margin: 0;
+  text-align: right;
+}
+.receipt-actions {
+  display: flex;
+  gap: 0.7rem;
+  margin-top: 2rem;
+}
+.receipt-actions button {
+  width: auto;
+}
+.receipt-test {
+  color: #10131e;
+  background: #ff9150;
+  padding: 0.3rem 0.5rem;
+  font: 700 0.72rem monospace;
+  letter-spacing: 0.08em;
+}
+@media print {
+  :root:has(.receipt-page) {
+    color-scheme: light;
+    background: white;
+  }
+  body.receipt-page {
+    width: auto;
+    padding: 0;
+    background: white;
+    color: #10131e;
+  }
+  .receipt {
+    border: 0;
+    box-shadow: none;
+    background: white;
+    padding: 0;
+  }
+  .receipt-brand {
+    border-color: #10131e;
+  }
+  .receipt-brand p,
+  .receipt-note,
+  .receipt-details dt {
+    color: #4b5261;
+  }
+  .receipt-amount {
+    color: #10131e;
+  }
+  .receipt-actions {
+    display: none;
+  }
+  .receipt-test {
+    border: 1px solid #10131e;
+    background: white;
+    color: #10131e;
+  }
+}
