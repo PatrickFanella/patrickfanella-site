@@ -1,3 +1,7 @@
+import { billing } from './billing.mjs'
+import { time } from './time.mjs'
+import { finance } from './finance.mjs'
+import { delivery } from './delivery.mjs'
 import { randomUUID } from 'node:crypto'
 import { initializeRisk, assess, flag, sendAlerts, riskSummary, resolveRisk } from './risk-store.mjs'
 import { riskClients } from './risk-clients.mjs'
@@ -27,6 +31,8 @@ for (const name of [
   'brand-navy.png',
   'brand-light.png',
   'office.js',
+  'billing.js',
+  'finance.js',
   'risk.js',
   'risk-clients.js',
   'stripe.js',
@@ -316,6 +322,10 @@ export function office(
           : null
       const handler = new Map([
         ['contact', contact],
+        ['billing', billing],
+        ['time', time],
+        ['finance', finance],
+        ['delivery', delivery],
         ['docs', documents],
         ['ledger', ledger],
         ['terminal', terminal],

@@ -67,3 +67,13 @@ Five failed charges or three distinct failed card fingerprints for one invoice w
 Successful charges trigger reviews for increased risk, verification failures, prepaid cards over $500, card and billing country mismatches over $1,000, new clients paying at least $1,000, payments of at least $10,000, first observed ACH payments and large payments from newly observed bank accounts. Check bank authorization separately. A billing name is self-reported. Refunds require a successful original Stripe charge, a fresh dispute lookup and no open invoice reviews. For an unknown refund outcome, synchronize the payment and confirm Stripe's records before any retry. A reservation remains until Stripe returns the corresponding refund or an operator verifies and reconciles the outcome.
 
 The office batches alerts every minute for the configured owner address and retries failed delivery. No client details appear in the email. Evidence downloads contain sensitive client-wide records. Review them locally, select only material relevant to the dispute and attach signed originals or correspondence referenced by the records. The office never submits evidence automatically.
+
+## Billing a client
+
+In **Time & billing**, choose a client and create a billing project. Choose **Flat fee + hourly** for a flat fee plus hourly work. Record each fee or retainer installment when it comes due. Saving a rate or fee does not charge anyone. New time entries inherit the project rate or the client default. Existing entries keep their recorded rates.
+
+Select completed billable work, charges and approved expenses to create a numbered draft. Check the draft before marking it sent. Editing invoice lines does not change the original entries. Delete the draft to release all its entries for another invoice. Receipts remain private.
+
+**Mark sent** locks the invoice. **Email invoice** is a separate action that sends the PDF through Brevo after identity verification. Check the recipient and any included bank details. Treat the QR code and payment URL as private. If delivery is uncertain, check Brevo activity before contacting the client again.
+
+Use **Reopen as draft** to correct a sent invoice with no payments or active collection. The office records the prior version and retires its site payment URL. External links must be managed with their provider. Mark the revision sent and give the client the new PDF.
