@@ -50,7 +50,7 @@ export function invoice(data, ctx) {
           (line) =>
             html`<tr>
               <td>
-                ${line.description}${line.detail ? html`<br /><span class="dim">${line.detail}</span>` : ''}
+                <strong>${line.description}</strong>${line.detail ? html`<br /><span class="dim">${line.detail}</span>` : ''}
               </td>
               ${showRates ? html`<td class="num">${line.flat ? '—' : `${line.quantity} ${line.unit}`}</td>
                 <td class="num">${line.flat ? '—' : money(cents(line.rate ?? 0))}</td>` : ''}
